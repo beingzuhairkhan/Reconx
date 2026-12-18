@@ -16,6 +16,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:integration": "tsx --test tests/platform.integration.ts",
     "test:browser": "tsx --test tests/browser.e2e.ts",
+    "test:challenge": "tsx --test tests/challenge.e2e.ts",
     "dev:api": "tsx --tsconfig tsconfig.server.json apps/api/src/main.ts",
     "dev:worker": "tsx --tsconfig tsconfig.server.json apps/worker/src/main.ts",
     "dev:web": "npm run dev -w @reconx/web",
