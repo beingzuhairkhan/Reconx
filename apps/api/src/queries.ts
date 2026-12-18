@@ -66,9 +66,10 @@ export async function visibleEvidence(m: Awaited<ReturnType<typeof collections>>
   return { $or: [{ importId: { $in: imports.map(item => item._id) } }, { source: "signed_webhook" }] };
 }
 
-const canonical = [
+export const canonical = [
   { $addFields: { rank: { $cond: [{ $eq: ["$source", "signed_webhook"] }, 1, 0] } } },
-  { $sort: { rank: 1, date: 1, sourceId: 1 } },
+  { $set: { sequence: { $cond: [{ $eq: ["$rank", 1] }, { $multiply: [-1, { $toLong: { $toDate: "$date" } }] }, { $toLong: { $toDate: "$date" } }] } } },
+  { $sort: { rank: 1, sequence: 1, sourceId: 1 } },
   { $group: { _id: { kind: "$kind", key: "$key" }, row: { $first: "$$ROOT" } } },
   { $replaceWith: "$row" },
 ];
@@ -94,7 +95,7 @@ export async function dashboard(f: { from?: string; to?: string }) {
   const matched = count(["ORDER_PAYMENT_MATCH", "COD_ORDER_MATCH"]);
   const orders = sum(pieces("order").map(row => row.total));
   const eligible = sum(pieces("order").filter(row => row._id.category !== "none").map(row => row.total));
-  const [activity, events, distribution, gatewayMatches, runs, active, failed] = await Promise.all([
+  const [activity, events, distribution, gatewayMatches, runs, active, failed, unmatched] = await Promise.all([
     m.exceptions.find(dated(f)).sort({ detectedAt: -1, severity: 1 }).limit(8).toArray(),
     m.webhooks.find(dated(f, "createdAt"), { projection: { raw: 0, headers: 0, hash: 0 } }).sort({ createdAt: -1 }).limit(6).toArray(),
     m.decisions.aggregate([{ $match: { runId: latest?._id ?? "", certainty: "review", ...dated(f) } },
@@ -105,9 +106,14 @@ export async function dashboard(f: { from?: string; to?: string }) {
       .project({ input: 0 }).sort({ createdAt: -1 }).limit(5).toArray(),
     m.work.countDocuments({ status: { $in: ["RECEIVED", "QUEUED", "PROCESSING", "FAILED"] } }),
     m.work.countDocuments({ status: "DEAD_LETTER" }),
+    m.decisions.aggregate<{ total: number }>([
+      { $match: { runId: latest?._id ?? "", ...dated(f), code: { $in: ["ORPHAN_PAYMENT", "CURRENCY_MISMATCH",
+        "GATEWAY_MISMATCH", "PAYMENT_AMOUNT_MISMATCH", "DUPLICATE_SUCCESSFUL_PAYMENT", "UNEXPECTED_GATEWAY_PAYMENT"] } } },
+      { $group: { _id: { gateway: "$gateway", payment: "$paymentId" } } }, { $count: "total" },
+    ]).toArray(),
   ]);
   return { orders, paymentVolume: sum(captures.map(row => row.amount)), matched, eligible,
-    unmatched: count(["ORPHAN_PAYMENT", "CURRENCY_MISMATCH", "PAYMENT_AMOUNT_MISMATCH", "GATEWAY_MISMATCH", "DUPLICATE_SUCCESSFUL_PAYMENT"]),
+    unmatched: unmatched[0]?.total ?? 0,
     discrepancy: value(["MISSING_BANK_CREDIT", "MISSING_COD_BANK_DEPOSIT", "BANK_AMOUNT_MISMATCH", "COD_BANK_AMOUNT_MISMATCH", "UNEXPECTED_BANK_CREDIT"]),
     pendingSettlements: count(["SETTLEMENT_PENDING", "MISSING_SETTLEMENT"]),
     refunds: sum(pieces("refund", "processed").map(row => row.amount)), chargebacks: sum(pieces("chargeback").map(row => row.amount)),
@@ -137,27 +143,39 @@ export async function transactionDetail(id: string) {
   const visible = await visibleEvidence(m);
   const selected = await m.evidence.findOne({ $and: [visible, { $or: [{ _id: id }, { kind: "payment", key: id }] }] });
   if (!selected) throw new NotFoundException("Transaction evidence not found");
-  const scope: mongo.Filter<StoredEvidence>[] = [{ _id: selected._id }];
-  if (selected.orderId) scope.push({ orderId: selected.orderId });
-  if (selected.paymentId) scope.push({ gateway: selected.gateway, paymentId: selected.paymentId });
-  if (selected.kind === "settlement") scope.push({ kind: "settlement", gateway: selected.gateway, id: selected.id });
-  if (selected.ref) scope.push({ ref: selected.ref });
-  const evidence = await m.evidence.find({ $and: [visible, { $or: scope }] }).limit(100).toArray();
-  const entityIds = evidence.filter(row => ["payment", "refund", "chargeback"].includes(row.kind)).map(row => row.id);
-  const allocationScope = evidence.filter(row => row.gateway && entityIds.includes(row.id)).map(row => ({
-    gateway: row.gateway, entity: row.id,
+  const linked = async (filters: mongo.Filter<StoredEvidence>[]) => filters.length
+    ? m.evidence.find({ $and: [visible, { $or: filters }] }).limit(100).toArray() : [];
+  const origin = selected.kind === "settlement" ? await linked([{
+    kind: selected.category === "adjustment" ? "chargeback" : selected.category === "refund" ? "refund" : "payment",
+    gateway: selected.gateway, id: selected.entity,
+  }]) : [selected];
+  const attempts = await linked(origin.filter(row => row.paymentId).map(row => ({
+    kind: "payment", gateway: row.gateway, id: row.paymentId,
+  })));
+  const orderIds = [...new Set([...origin, ...attempts].flatMap(row => row.orderId ? [row.orderId] : []))];
+  const orders = await linked(orderIds.map(orderId => ({ orderId })));
+  const relatedPayments = [...attempts, ...orders.filter(row => row.kind === "payment")];
+  const adjustments = await linked(relatedPayments.map(row => ({
+    kind: { $in: ["refund", "chargeback"] }, gateway: row.gateway, paymentId: row.id,
+  })));
+  const batch = selected.kind === "bank" && selected.ref
+    ? await linked([{ ref: selected.ref, kind: selected.category === "cod" ? "cod" : "settlement" }]) : [];
+  const evidence = [...new Map([selected, ...origin, ...attempts, ...orders, ...adjustments, ...batch].map(row => [row._id, row])).values()];
+  const allocationScope = evidence.filter(row => ["payment", "refund", "chargeback"].includes(row.kind)).map(row => ({
+    gateway: row.gateway, entity: row.id, category: row.kind === "chargeback" ? "adjustment" : row.kind,
   }));
   const allocations = allocationScope.length ? await m.evidence.find({ $and: [visible, { kind: "settlement", $or: allocationScope }] }).limit(100).toArray() : [];
   const refs = [...new Set([...evidence, ...allocations].flatMap(row => row.ref ? [row.ref] : []))];
   const bank = await m.evidence.find({ $and: [visible, { kind: "bank", ref: { $in: refs } }] }).limit(100).toArray();
   const keys = [...new Set(evidence.map(row => row.key))];
+  const sources = [...evidence, ...allocations].map(row => row.sourceId);
   const latest = await m.work.findOne({ queue: "reconciliation", status: "PROCESSED" }, { sort: { createdAt: -1 } });
-  const [decisions, exceptions, journals, audit, webhooks, projections] = await Promise.all([
-    m.decisions.find({ runId: latest?._id ?? "", sourceIds: { $in: evidence.map(row => row.sourceId) } }).limit(100).toArray(),
-    m.exceptions.find(selected.orderId ? { orderId: selected.orderId } : { sourceIds: selected.sourceId }).limit(100).toArray(),
+  const exceptions = await m.exceptions.find({ sourceIds: { $in: sources } }).limit(100).toArray();
+  const [decisions, journals, audit, webhooks, projections] = await Promise.all([
+    m.decisions.find({ runId: latest?._id ?? "", sourceIds: { $in: sources } }).limit(100).toArray(),
     m.journals.find({ source: { $in: keys } }).sort({ at: -1 }).limit(100).toArray(),
-    m.audit.find({ reference: { $in: keys } }).sort({ at: -1 }).limit(100).toArray(),
-    m.webhooks.find(selected.orderId ? { orderId: selected.orderId } : { gateway: selected.gateway, paymentId: selected.paymentId },
+    m.audit.find({ reference: { $in: [...keys, ...exceptions.map(row => row._id)] } }).sort({ at: -1 }).limit(100).toArray(),
+    m.webhooks.find({ orderId: { $in: orderIds } },
       { projection: { raw: 0, hash: 0, headers: 0 } }).sort({ createdAt: -1 }).limit(100).toArray(),
     m.projections.find({ _id: { $in: keys } }, { projection: { _id: 1, status: 1, amount: 1, refunded: 1, reserved: 1 } }).limit(100).toArray(),
   ]);

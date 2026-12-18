@@ -103,3 +103,41 @@ test("Repeated file exports do not hide repeated rows within a single import", (
   assert.ok(reconcile([first, sameRow, duplicateLine]).exceptions.some(row => row.code === "DUPLICATE_PAYMENT_RECORD"));
 });
 
+test("Only completed refunds for the extra capture reduce the duplicate balance", () => {
+  const order = evidence({ kind: "order", key: "sale", orderId: "sale", category: "prepaid", gateway: "razorpay", status: "paid" });
+  const paid = (id: string) => evidence({ kind: "payment", key: "razorpay:" + id, id, orderId: order.id,
+    paymentId: id, gateway: order.gateway, status: "SUCCESS" });
+  const primary = paid("a");
+  const extra = paid("b");
+  const refund = evidence({ kind: "refund", key: "razorpay:r1", id: "r1", orderId: order.id,
+    paymentId: extra.id, gateway: order.gateway, status: "processed" });
+  const duplicate = (row: Evidence) => reconcile([order, primary, extra, row]).exceptions.find(
+    issue => issue.code === "DUPLICATE_SUCCESSFUL_PAYMENT")!;
+  assert.equal(duplicate({ ...refund, status: "failed" }).exposure, extra.amount);
+  assert.equal(duplicate({ ...refund, paymentId: primary.id }).exposure, extra.amount);
+  assert.equal(duplicate({ ...refund, amount: 4200 }).exposure, 5800);
+  assert.equal(duplicate(refund).exposure, 0);
+  assert.equal(duplicate(refund).actual, extra.amount);
+  assert.match(duplicate(refund).explanation, /fully refunded/);
+  const refunded = { ...order, status: "refunded" };
+  assert.ok(reconcile([refunded, primary]).exceptions.some(issue => issue.code === "MISSING_REFUND"));
+  assert.ok(reconcile([refunded, extra, { ...refund, amount: 4200 }]).exceptions.some(issue => issue.code === "REFUND_STATUS_MISMATCH"));
+});
+
+test("Late settlement, wrong dispute impact and duplicated courier remittance are reviewable", () => {
+  const payment = evidence({ kind: "payment", key: "cashfree:p", id: "p", paymentId: "p", gateway: "cashfree", status: "SUCCESS" });
+  const payout = evidence({ kind: "settlement", key: "s", gateway: payment.gateway, ref: "ref", category: "payment", entity: "p",
+    date: "2026-11-06T00:00:00.000Z" });
+  const credit = evidence({ kind: "bank", key: "b", category: "gateway", ref: "ref", date: "2026-11-09T00:00:00.000Z" });
+  const lost = evidence({ kind: "chargeback", key: "cashfree:cb", id: "cb", gateway: payment.gateway, paymentId: "p", status: "lost" });
+  const cod = evidence({ kind: "cod", key: "courier:awb", ref: "courier-batch", orderId: "cod", collected: 10000 });
+  const duplicate = { ...cod, sourceId: "fixture:9999", line: 9999 };
+  const result = reconcile([payment, payout, credit, lost, cod, duplicate], "2026-11-30T00:00:00.000Z");
+  for (const code of ["DELAYED_SETTLEMENT", "DELAYED_BANK_CREDIT", "CHARGEBACK_SETTLEMENT_MISMATCH",
+    "DUPLICATE_REMITTANCE", "MISSING_COD_BANK_DEPOSIT"]) {
+    assert.ok(result.exceptions.some(issue => issue.code === code), code);
+  }
+  assert.equal(result.summary.cashMissing, cod.amount);
+  assert.ok(!reconcile([payment, { ...lost, status: "won" }]).exceptions.some(row => row.stage === "chargebacks"));
+});
+

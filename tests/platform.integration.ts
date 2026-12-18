@@ -129,6 +129,15 @@ test("ReconX integration with NestJS, MongoDB replica set and BullMQ", { timeout
       await pause(200);
     }
     assert.deepEqual(states.sort(), ["PENDING_PROVIDER", "REJECTED"]);
+    const reserved = await m.refunds.findOne({ paymentKey: "razorpay:" + payment, type: "requested" });
+    assert.ok(reserved);
+    const conflict = await deliver(signed(ns + "-outside", "refund.processed", payment, 20, ns + "-other", 22));
+    const over = await job("webhooks/events/" + (await conflict.json()).id);
+    assert.equal(over.job.result.action, "REFUND_LIMIT_EXCEEDED");
+    const failed = await deliver(signed(ns + "-release", "refund.failed", payment, 15, reserved._id, 23));
+    const release = await job("webhooks/events/" + (await failed.json()).id);
+    assert.equal(release.job.result.action, "REFUND_RESERVATION_RELEASED");
+    assert.equal((await m.projections.findOne({ _id: "razorpay:" + payment }))?.reserved, 0);
     for (const journal of await m.journals.find({ source: "razorpay:" + payment }).toArray()) validateJournal(journal.lines);
   });
 
@@ -168,7 +177,13 @@ test("ReconX integration with NestJS, MongoDB replica set and BullMQ", { timeout
     assert.ok((await overview.json()).paymentVolume >= 10000);
     const report = await request("reports/download/exceptions?runId=" + secondRun._id);
     assert.equal(report.status, 200);
-    assert.match(await report.text(), /^issue_type,order_id,payment_id,amount,explanation/);
+    const content = await report.text();
+    assert.match(content, /^issue_type,order_id,payment_id,amount,explanation/);
+    const generation = await json("reports", { type: "exceptions", runId: secondRun._id });
+    assert.equal(generation.status, 202);
+    const generated = await job("reports/" + (await generation.json())._id);
+    assert.ok(generated.result.fileId);
+    assert.equal(await (await request("reports/" + generated._id + "/file")).text(), content);
   });
 
   await t.test("an unresolved dependency reaches dead letter with its signed evidence intact", async () => {

@@ -26,6 +26,7 @@ export type Evidence = {
   gateway?: Gateway; orderId?: string; paymentId?: string; status?: string; fee?: number;
   tax?: number; ref?: string; entity?: string; category?: string; bankDebit?: number; bankBalance?: number;
   delivered?: string; collected?: number; courier?: string;
+  evidenceStatus?: "not_provided"; financialImpact?: number;
 };
 
 export const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
@@ -107,6 +108,7 @@ export function normalize(source: Dataset, raw: Raw, sourceId: string, line: num
       const entity = r(rz ? "entity_id" : "reference_id");
       const category = allowed(raw[rz ? "type" : "transfer_type"].toLowerCase(), ["payment", "refund", "adjustment"]);
       result = { ...base, kind: "settlement", key: JSON.stringify([provider, id, category, entity]), id,
+        ...(category === "payment" && { paymentId: entity }),
         gateway: provider, entity, category, ref: r(rz ? "utr" : "utr_no"), date: d(rz ? "settled_on" : "settlement_date"),
         amount: m("amount", rz), fee: m(rz ? "fee" : "service_charge", rz), tax: m(rz ? "tax" : "service_tax", rz) };
       if (!result.amount || (category === "payment") !== (result.amount > 0)) throw new Error("Settlement allocation sign disagrees with type");
@@ -141,6 +143,10 @@ export function normalize(source: Dataset, raw: Raw, sourceId: string, line: num
         orderId: refund ? r("order_id") : undefined, paymentId: r("payment_id"), amount: m("amount"),
         status: allowed(raw.status, refund ? ["processed", "failed"] : ["open", "lost", "won"]),
         date: d(refund ? "created_at" : "opened_at") };
+      if (!refund) {
+        result.evidenceStatus = "not_provided";
+        result.financialImpact = result.status === "won" ? 0 : result.amount;
+      }
       break;
     }
   }

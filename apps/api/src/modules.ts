@@ -12,9 +12,9 @@ import { login, logout, principal, refresh, requireOrigin } from "./auth";
 import { collections, jobs, QueueName, transaction } from "./database";
 import { reverse } from "./finance";
 import { upload } from "./ingestion";
-import { dashboard, dated, endDate, filterSchema, matching, paging, range, transactionDetail, trends, validated, visibleEvidence } from "./queries";
+import { canonical, dashboard, dated, endDate, filterSchema, matching, paging, range, transactionDetail, trends, validated, visibleEvidence } from "./queries";
 import { queue, schedule } from "./queue";
-import { rejectedReport, report, reportTypes } from "./reports";
+import { downloadGenerated, rejectedReport, report, reportTypes } from "./reports";
 import { acceptWebhook } from "./webhooks";
 
 const idField = z.string().min(1).max(250);
@@ -196,9 +196,20 @@ class RecordsController {
     const f = validated(filterSchema, input);
     const m = await collections();
     const { settlementId, ...criteria } = matching(f, "amount");
-    return paging(m.evidence, { $and: [await visibleEvidence(m), { ...criteria, kind: entities[key],
-      ...(settlementId && { id: settlementId }), ...(f.q && { $or: [{ id: f.q }, { orderId: f.q }, { paymentId: f.q }, { ref: f.q }] }) }] },
-    f, "date", "amount", { raw: 0 });
+    const filters = { ...criteria, ...(settlementId && { id: settlementId }),
+      ...(f.q && { $or: [{ id: f.q }, { orderId: f.q }, { paymentId: f.q }, { ref: f.q }] }) };
+    const kind = entities[key];
+    const visible = await visibleEvidence(m);
+    if (kind !== "payment" && kind !== "refund") {
+      return paging(m.evidence, { $and: [visible, { ...filters, kind }] }, f, "date", "amount", { raw: 0 });
+    }
+    const sort = f.sort === "amount" ? { amount: -1, _id: -1 } : { date: f.sort === "oldest" ? 1 : -1, _id: -1 };
+    const [page] = await m.evidence.aggregate([
+      { $match: { ...visible, kind } }, { $project: { raw: 0 } }, ...canonical, { $match: filters },
+      { $facet: { items: [{ $sort: sort }, { $skip: (f.page - 1) * f.limit }, { $limit: f.limit }, { $unset: ["rank", "sequence"] }],
+        totals: [{ $count: "total" }] } },
+    ], { allowDiskUse: true }).toArray();
+    return { items: page.items, total: page.totals[0]?.total ?? 0, page: f.page, limit: f.limit };
   }
 
   @Get(["payments/:id", "transactions/:id"])
@@ -299,7 +310,7 @@ class ReportsController {
   @Get("download/:type")
   async direct(@Req() req: Request, @Param("type") type: string, @Query("runId") runId?: string) {
     await principal(req);
-    return report(validated(z.enum(reportTypes), type), runId);
+    return report(validated(z.enum(reportTypes), type), validated(idField.optional(), runId));
   }
 
   @Get(":id")
@@ -310,8 +321,7 @@ class ReportsController {
     await principal(req);
     const work = await getWork("report-generation", id);
     if (work.status !== "PROCESSED") throw new BadRequestException("Report is still preparing");
-    const value = validated(reportSchema, work.input);
-    return report(value.type, value.runId);
+    return downloadGenerated(work);
   }
 }
 
@@ -325,7 +335,11 @@ class HealthController {
   async ready() {
     try {
       const { db } = await collections();
-      await Promise.all([db.command({ ping: 1 }), queue("webhook-processing").getJobCounts("waiting")]);
+      const timeout = AbortSignal.timeout(3000);
+      await Promise.race([
+        Promise.all([db.command({ ping: 1 }), queue("webhook-processing").getJobCounts("waiting")]),
+        new Promise<never>((_, reject) => timeout.addEventListener("abort", () => reject(timeout.reason), { once: true })),
+      ]);
       return { status: "ready" };
     } catch { throw new ServiceUnavailableException("Dependency unavailable"); }
   }

@@ -42,7 +42,7 @@ export function reconcile(input: Evidence[], asOf?: string) {
       id: digest(JSON.stringify([stage, code, ...new Set(evidence.map(row => `${row.kind}:${row.key}`))])),
       stage, code, certainty, expected, actual, difference, exposure, explanation, sourceIds,
       orderId: evidence.find(row => row.orderId)?.orderId,
-      paymentId: evidence.find(row => row.paymentId)?.paymentId ?? evidence.find(row => row.kind === "cod")?.id,
+      paymentId: evidence.find(row => row.kind !== "settlement" && row.paymentId)?.paymentId ?? evidence.find(row => row.kind === "cod")?.id,
       settlementId: evidence.find(row => row.kind === "settlement")?.id,
       gateway: evidence.find(row => row.gateway)?.gateway, currency: first.currency, date: first.date,
       severity: certainty !== "review" ? "info" : exposure >= 100_000 ? "high" : "medium",
@@ -63,7 +63,7 @@ export function reconcile(input: Evidence[], asOf?: string) {
       return [...byFile.values()].sort((a, b) => b.length - a.length)[0];
     }).sort(sourceOrder);
     const events = candidates.filter(row => !reported(row));
-    const selected = exports[0] ?? events[0];
+    const selected = exports[0] ?? events.at(-1)!;
     if (!canonical.has(selected.kind)) canonical.set(selected.kind, []);
     canonical.get(selected.kind)!.push(selected);
     if (exports.length > 1) {
@@ -81,6 +81,9 @@ export function reconcile(input: Evidence[], asOf?: string) {
   const orders = new Map(byKind("order").map(row => [row.id, row]));
   const payments = new Map(byKind("payment").map(row => [row.key, row]));
   const refunds = new Map(byKind("refund").map(row => [row.key, row]));
+  const processedByPayment = group([...refunds.values()].filter(row => row.status === "processed"),
+    row => paymentKey(row.gateway, row.paymentId ?? ""));
+  const failedRefundOrders = new Set([...refunds.values()].filter(row => row.status === "failed").map(row => row.orderId));
   const disputes = new Map(byKind("chargeback").map(row => [row.key, row]));
   const captures = [...payments.values()].filter(receivesMoney);
   const capturesByOrder = group(captures, row => row.orderId ?? "");
@@ -117,8 +120,19 @@ export function reconcile(input: Evidence[], asOf?: string) {
       record("orders", "ORDER_PAYMENT_MATCH", [order, primary], order.amount, primary.amount,
         "The captured payment agrees with the order ID, gateway, currency and total.", "exact", { fields: ["order_id", "gateway", "currency", "amount", "status"] });
     }
-    for (const extra of successful.filter(row => row !== primary)) record("orders", "DUPLICATE_SUCCESSFUL_PAYMENT", [order, primary, extra], 0, extra.amount,
-      "More than one distinct captured payment references the same prepaid order.", "review", { paymentId: extra.id, gateway: extra.gateway });
+    for (const extra of successful.filter(row => row !== primary)) {
+      const returns = (processedByPayment.get(extra.key) ?? []).filter(row =>
+        row.orderId === order.id && row.currency === extra.currency && row.date >= extra.date);
+      const refunded = sum(returns.map(row => row.amount));
+      const outstanding = Math.max(0, checked(extra.amount - refunded));
+      const explanation = refunded === extra.amount
+        ? "A second capture was fully refunded, leaving no additional customer balance due."
+        : refunded > 0
+          ? "A second capture has refund activity and needs a review of the remaining customer balance."
+          : "More than one distinct captured payment references the same prepaid order.";
+      record("orders", "DUPLICATE_SUCCESSFUL_PAYMENT", [order, primary, extra, ...returns], 0, extra.amount,
+        explanation, "review", { paymentId: extra.id, gateway: extra.gateway, exposure: outstanding });
+    }
   }
 
   for (const payment of captures) {
@@ -211,6 +225,8 @@ export function reconcile(input: Evidence[], asOf?: string) {
     cashReceived = sum([cashReceived, actual]);
     if (expected <= 0 && credits.length === 0) {
       cashUnallocated = sum([cashUnallocated, expected]);
+      if (expected < 0) record(stage, "UNALLOCATED_PAYOUT_DEDUCTION", items, expected, 0,
+        "The negative net payout has no corresponding signed bank movement.", "pending");
     } else if (!credits.length) {
       const due = bankCutoff && elapsedDays(latest.date, bankCutoff) >= 0;
       if (due) cashMissing = sum([cashMissing, expected]);
@@ -247,7 +263,10 @@ export function reconcile(input: Evidence[], asOf?: string) {
     else if (original.currency !== refund.currency) record("refunds", "REFUND_CURRENCY_MISMATCH", [refund, original], refund.amount, 0, "The refund and original capture use different currencies.");
     else if (original.orderId !== refund.orderId) record("refunds", "REFUND_ORDER_MISMATCH", [refund, original], refund.amount, refund.amount, "The refund order differs from the original capture order.");
     if (refund.status !== "processed") {
-      record("refunds", "REFUND_FAILED", [refund], refund.amount, 0, "The gateway reported that this refund failed.");
+      const markedRefunded = ["refunded", "partially_refunded"].includes(orders.get(refund.orderId ?? "")?.status ?? "");
+      record("refunds", "REFUND_FAILED", [refund], refund.amount, 0, markedRefunded
+        ? "The store recorded a refund but the gateway reported that this refund failed."
+        : "The gateway reported that this refund failed.");
       continue;
     }
     const running = sum([refundTotals.get(key) ?? 0, refund.amount]);
@@ -262,6 +281,19 @@ export function reconcile(input: Evidence[], asOf?: string) {
         [refund, ...items], refund.amount, actual, "The processed refund total differs from the linked settlement deductions.",
         items.length || available ? "review" : "pending");
     } else record("refunds", "REFUND_SETTLEMENT_MATCH", [refund, ...items], refund.amount, actual, "The refund reference and amount agree with the settlement deductions.", "exact", { fields: ["gateway", "refund_id", "amount"] });
+  }
+
+  for (const order of orders.values()) {
+    if (order.status !== "refunded" && order.status !== "partially_refunded") continue;
+    const attempts = [...(capturesByOrder.get(order.id) ?? [])].flatMap(payment => processedByPayment.get(payment.key) ?? []);
+    const processed = sum(attempts.filter(row => row.orderId === order.id && row.currency === order.currency).map(row => row.amount));
+    if (!attempts.length && failedRefundOrders.has(order.id)) continue;
+    if (!processed) record("refunds", "MISSING_REFUND", [order], order.amount, 0,
+      "The store recorded a refund but no completed gateway refund references the captured payment.");
+    else if ((order.status === "refunded" && processed < order.amount) || (order.status === "partially_refunded" && processed >= order.amount)) {
+      record("refunds", "REFUND_STATUS_MISMATCH", [order, ...attempts], order.amount, processed,
+        "The store refund status conflicts with the cumulative amount returned by the gateway.");
+    }
   }
 
   for (const dispute of disputes.values()) {

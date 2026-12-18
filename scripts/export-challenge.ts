@@ -35,7 +35,7 @@ async function main() {
   const result = reconcile(evidence);
   await mkdir(output, { recursive: true });
   await writeFile(join(output, "exceptions.csv"), csvLine(["issue_type", "order_id", "payment_id", "amount", "explanation"])
-    + result.exceptions.map(row => csvLine([row.code, row.orderId, row.paymentId ?? row.settlementId, rupees(row.exposure), row.explanation])).join(""));
+    + result.exceptions.map(row => csvLine([row.code, row.orderId, row.paymentId ?? row.settlementId, rupees(row.exposure || Math.abs(row.actual)), row.explanation])).join(""));
   await writeFile(join(output, "rejected.csv"), csvLine(["file", "line", "error", "raw"]) + rejected.map(csvLine).join(""));
   console.log(JSON.stringify({ ...result.summary, rejected: rejected.length }, null, 2));
   if (rejected.length) process.exitCode = 1;

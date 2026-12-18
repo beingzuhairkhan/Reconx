@@ -7,6 +7,7 @@ import { importCsv } from "../../api/src/ingestion";
 import { closeQueues, dispatch, queue, release, schedule } from "../../api/src/queue";
 import { inspectSettlementImport, notify, reconcileRun } from "../../api/src/run";
 import { requestRefund } from "../../api/src/refunds";
+import { generateReport } from "../../api/src/reports";
 
 async function main() {
   await initializeDatabase();
@@ -42,7 +43,7 @@ async function main() {
           case "reconciliation": result = await reconcileRun(item, progress, signal); break;
           case "refund-processing": result = await requestRefund(item); break;
           case "notification": result = await notify(item, signal); break;
-          case "report-generation": result = { type: item.input.type }; break;
+          case "report-generation": result = await generateReport(item, signal); break;
           case "settlement-processing": result = await inspectSettlementImport(item, signal); break;
         }
         await terminal(item, "PROCESSED", result);

@@ -65,19 +65,32 @@ async function capture(row: Evidence, actor: string, session: mongo.ClientSessio
 }
 
 async function applyRefund(row: Evidence, actor: string, session: mongo.ClientSession) {
-  if (row.status !== "processed") return "FAILED_REFUND_RECORDED";
   const { projections, refunds } = await collections();
   const originalKey = paymentKey(row.gateway, row.paymentId!);
   const previous = await refunds.findOne({ _id: row.key }, { session });
   if (previous) return previous.amount === row.amount && previous.paymentKey === originalKey ? "DUPLICATE_REFUND_EFFECT" : "REFUND_EVIDENCE_CONFLICT";
+  const request = await refunds.findOne({ _id: row.id, type: "requested" }, { session });
+  if (request && (request.amount !== row.amount || request.paymentKey !== originalKey || request.outcome)) return "REFUND_EVIDENCE_CONFLICT";
+  if (row.status !== "processed" && !request) return "FAILED_REFUND_RECORDED";
   const payment = await projections.findOne({ _id: originalKey }, { session });
   if (!payment) throw new Error("Original capture projection has not arrived");
   if (payment.status === "FAILED" || payment.eventAt > row.date || payment.currency !== row.currency || payment.orderId !== row.orderId) return "REFUND_CAPTURE_CONFLICT";
-  if (!refundable(payment.amount, payment.refunded, row.amount)) return "REFUND_LIMIT_EXCEEDED";
+  const reserved = checked((payment.reserved ?? 0) - (request?.amount ?? 0));
+  if (reserved < 0) throw new Error("Refund reservation is inconsistent");
+  if (row.status === "processed" && !refundable(payment.amount, sum([payment.refunded, reserved]), row.amount)) return "REFUND_LIMIT_EXCEEDED";
   const now = new Date();
+  if (request) {
+    await refunds.updateOne({ _id: request._id }, { $set: {
+      outcome: row.status === "processed" ? "processed" : "failed", completedAt: now,
+    } }, { session });
+    if (row.status !== "processed") {
+      await projections.updateOne({ _id: payment._id }, { $set: { reserved, updatedAt: now } }, { session });
+      return "REFUND_RESERVATION_RELEASED";
+    }
+  }
   const after = checked(payment.refunded + row.amount);
   const result = await projections.updateOne({ _id: originalKey, refunded: payment.refunded, amount: { $gte: after } },
-    { $set: { refunded: after, status: after === payment.amount ? "REFUNDED" : "PARTIALLY_REFUNDED", updatedAt: now } }, { session });
+    { $set: { refunded: after, reserved, status: after === payment.amount ? "REFUNDED" : "PARTIALLY_REFUNDED", updatedAt: now } }, { session });
   if (result.modifiedCount !== 1) throw new Error("Refund balance changed concurrently");
   await refunds.insertOne({ _id: row.key, paymentKey: originalKey, amount: row.amount, createdAt: now, type: "confirmed" }, { session });
   await post({ _id: `refund:${row.key}`, type: "REFUND", source: originalKey, actor, at: now, currency: row.currency,

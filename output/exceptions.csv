@@ -1,18 +1,18 @@
 issue_type,order_id,payment_id,amount,explanation
 ORDER_WITHOUT_CAPTURE,PG104737,pay_8XvNpB8CR2Tsy2,363.10,Only failed payment attempts are available for this prepaid order.
-DUPLICATE_SUCCESSFUL_PAYMENT,PG100140,pay_Uxf4X8ERz2S3Cf,639.20,More than one distinct captured payment references the same prepaid order.
+DUPLICATE_SUCCESSFUL_PAYMENT,PG100140,pay_Uxf4X8ERz2S3Cf,639.20,"A second capture was fully refunded, leaving no additional customer balance due."
 PAYMENT_AMOUNT_MISMATCH,PG104207,pay_9cLuWvzasfAPLe,150.00,The captured payment amount differs from the store order total.
 ORDER_WITHOUT_CAPTURE,PG102554,pay_kTaVQ2q4ST72Jm,460.75,Only failed payment attempts are available for this prepaid order.
 PAYMENT_AMOUNT_MISMATCH,PG102267,pay_stp83vjUb24swy,200.00,The captured payment amount differs from the store order total.
 DUPLICATE_SUCCESSFUL_PAYMENT,PG102291,8607803914,2427.30,More than one distinct captured payment references the same prepaid order.
 PAYMENT_AMOUNT_MISMATCH,PG100899,pay_XgMy97iRqejNAv,50.00,The captured payment amount differs from the store order total.
-DUPLICATE_SUCCESSFUL_PAYMENT,PG101358,pay_WBUsYbjdrcqCCF,460.75,More than one distinct captured payment references the same prepaid order.
+DUPLICATE_SUCCESSFUL_PAYMENT,PG101358,pay_WBUsYbjdrcqCCF,460.75,"A second capture was fully refunded, leaving no additional customer balance due."
 ORDER_WITHOUT_CAPTURE,PG101724,7433112483,809.10,Only failed payment attempts are available for this prepaid order.
 DUPLICATE_SUCCESSFUL_PAYMENT,PG103813,pay_GGr4yY3pfPseKX,1917.60,More than one distinct captured payment references the same prepaid order.
 DUPLICATE_SUCCESSFUL_PAYMENT,PG100986,6205587187,719.20,More than one distinct captured payment references the same prepaid order.
 DUPLICATE_SUCCESSFUL_PAYMENT,PG101955,3800960584,1198.50,More than one distinct captured payment references the same prepaid order.
-DUPLICATE_SUCCESSFUL_PAYMENT,PG103869,pay_SsdZwZUdzEJ6u5,423.25,More than one distinct captured payment references the same prepaid order.
-DUPLICATE_SUCCESSFUL_PAYMENT,PG104092,pay_6y7nz8N5RQR7Xd,719.10,More than one distinct captured payment references the same prepaid order.
+DUPLICATE_SUCCESSFUL_PAYMENT,PG103869,pay_SsdZwZUdzEJ6u5,423.25,"A second capture was fully refunded, leaving no additional customer balance due."
+DUPLICATE_SUCCESSFUL_PAYMENT,PG104092,pay_6y7nz8N5RQR7Xd,719.10,"A second capture was fully refunded, leaving no additional customer balance due."
 ORDER_WITHOUT_CAPTURE,PG102851,pay_zrLaKBXvZ3xZxY,1278.40,Only failed payment attempts are available for this prepaid order.
 PAYMENT_AMOUNT_MISMATCH,PG100578,pay_wQ75QqRqp3UPEB,200.00,The captured payment amount differs from the store order total.
 PAYMENT_AMOUNT_MISMATCH,PG104690,4956225650,50.00,The captured payment amount differs from the store order total.
@@ -65,7 +65,7 @@ MISSING_COD_REMITTANCE,PG102113,,385.75,No courier remittance references this CO
 COD_REMITTANCE_MISMATCH,PG104372,716892321711,100.00,The courier remitted a different amount from the cash it collected.
 MISSING_BANK_CREDIT,,setl_t7rhN3EfRde7,79720.43,The transfer reference is absent from the bank credits within the covered dates.
 BANK_AMOUNT_MISMATCH,,84124710,250.00,The bank credit total differs from the net amount for its transfer reference.
-REFUND_FAILED,PG104189,9639052986,1198.50,The gateway reported that this refund failed.
-REFUND_FAILED,PG102478,pay_Fs9jQMFXLnCD7h,549.00,The gateway reported that this refund failed.
-REFUND_FAILED,PG104172,pay_axwTPCmaB5UKm8,498.00,The gateway reported that this refund failed.
-REFUND_FAILED,PG101554,pay_hJPJ8Va7zSTgHC,448.20,The gateway reported that this refund failed.
+REFUND_FAILED,PG104189,9639052986,1198.50,The store recorded a refund but the gateway reported that this refund failed.
+REFUND_FAILED,PG102478,pay_Fs9jQMFXLnCD7h,549.00,The store recorded a refund but the gateway reported that this refund failed.
+REFUND_FAILED,PG104172,pay_axwTPCmaB5UKm8,498.00,The store recorded a refund but the gateway reported that this refund failed.
+REFUND_FAILED,PG101554,pay_hJPJ8Va7zSTgHC,448.20,The store recorded a refund but the gateway reported that this refund failed.
