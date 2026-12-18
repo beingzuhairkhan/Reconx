@@ -4,13 +4,14 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { headers } from "../packages/shared/src/source";
-import { config } from "../packages/config/src/env";
 
 async function main() {
-  const base = process.env.RECONX_API_URL ?? "http://localhost:" + config.API_PORT;
+  const base = process.env.RECONX_API_URL ?? "http://localhost:" + (process.env.API_PORT ?? 8000);
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password) throw new Error("Seed requires ADMIN_EMAIL and ADMIN_PASSWORD");
   const root = process.argv[2] ?? "data";
   const login = await fetch(base + "/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD }) });
+    body: JSON.stringify({ email, password }) });
   if (!login.ok) throw new Error("Seed login returned " + login.status);
   const cookie = login.headers.getSetCookie().map(line => line.split(";")[0]).join("; ");
   const ids: string[] = [];

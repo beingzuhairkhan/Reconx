@@ -43,8 +43,11 @@ export async function admit(m: Awaited<ReturnType<typeof collections>>, name: Qu
 
 export async function release(m: Awaited<ReturnType<typeof collections>>, item: Work, fields: Partial<Work>) {
   await transaction(async session => {
-    const updated = await m.work.updateOne({ _id: item._id, status: { $nin: ["PROCESSED", "DEAD_LETTER"] } },
-      { $set: { ...fields, updatedAt: new Date() } }, { session, ignoreUndefined: true });
+    const { error, ...state } = fields;
+    const updated = await m.work.updateOne({ _id: item._id, status: { $nin: ["PROCESSED", "DEAD_LETTER"] } }, {
+      $set: { ...state, ...(error && { error }), updatedAt: new Date() },
+      ...(state.status === "PROCESSED" && { $unset: { error: "" } }),
+    }, { session, ignoreUndefined: true });
     if (updated.modifiedCount) await m.admission.updateOne({ _id: item.queue }, { $inc: { active: -1 } }, { session });
   });
 }

@@ -13,12 +13,14 @@ const bucket = (db: mongo.Db) => new mongo.GridFSBucket(db, { bucketName: "impor
 
 export async function upload(req: Request, source: Dataset, actor: string) {
   if (!req.is(["text/csv", "application/csv", "application/octet-stream"])) throw new BadRequestException("Send a CSV request body");
+  if (Number(req.get("content-length")) > config.IMPORT_MAX_BYTES) throw new PayloadTooLargeException("CSV exceeds maximum upload size");
   const { db } = await collections();
   const storage = bucket(db);
   const name = randomUUID();
   const stream = storage.openUploadStream(name);
   const hash = createHash("sha256");
   let bytes = 0;
+  let uploaded = false;
   const bounded = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       bytes += chunk.length;
@@ -29,14 +31,17 @@ export async function upload(req: Request, source: Dataset, actor: string) {
   });
   try {
     await pipeline(req.iterator({ destroyOnReturn: false }), bounded, stream);
+    uploaded = true;
     const id = `import-${source}-${hash.digest("hex")}`;
     const work = await schedule("csv-import", actor, { source, fileId: stream.id.toHexString(), bytes }, id);
     if (work.input.fileId !== stream.id.toHexString()) await storage.delete(stream.id);
     return work;
   } catch (error) {
-    await storage.delete(stream.id).catch(async () => {
-      await db.collection("import_files.chunks").deleteMany({ files_id: stream.id });
-    });
+    if (!uploaded) {
+      await storage.delete(stream.id).catch(async () => {
+        await db.collection("import_files.chunks").deleteMany({ files_id: stream.id });
+      });
+    }
     throw error;
   }
 }

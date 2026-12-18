@@ -2,7 +2,7 @@ import { mongo } from "mongoose";
 import { checked, sum } from "../../../packages/shared/src/money";
 import { Evidence, paymentKey } from "../../../packages/shared/src/source";
 import { eventEvidence, parseWebhookBody } from "../../../packages/shared/src/webhook";
-import { collections, Journal, Line, transaction, Work } from "./database";
+import { collections, Journal, Line, log, transaction, Work } from "./database";
 
 export function journalLines(debit: string, credit: string, amount: number): Line[] {
   if (debit === credit || checked(amount) <= 0) throw new Error("Invalid journal accounts or amount");
@@ -90,10 +90,10 @@ export async function processWebhook(work: Work) {
   const stored = await m.webhooks.findOne({ _id: work._id });
   if (!stored) throw new Error("Webhook body was not found");
   const event = parseWebhookBody(stored.raw);
-  const row = eventEvidence({ ...event, id: `${event.data.gateway}:${event.id}` }, "signed_webhook");
+  const row = { ...eventEvidence({ ...event, id: `${event.data.gateway}:${event.id}` }, "signed_webhook"), raw: { envelope: stored.raw } };
   await m.evidence.updateOne({ _id: row.sourceId }, { $setOnInsert: { ...row, createdAt: stored.createdAt } },
     { upsert: true, writeConcern: { w: "majority" } });
-  return transaction(async session => {
+  const result = await transaction(async session => {
     const prior = await m.audit.findOne({ _id: work._id }, { session });
     if (prior) return { action: prior.action };
     const action = row.kind === "payment" ? await capture(row, work.actor, session) : await applyRefund(row, work.actor, session);
@@ -101,4 +101,7 @@ export async function processWebhook(work: Work) {
       detail: { sourceId: row.sourceId, orderId: row.orderId, paymentId: row.paymentId, eventId: stored.eventId } }, { session });
     return { action };
   });
+  log.info({ jobId: work._id, eventId: stored.eventId, gateway: stored.gateway, orderId: row.orderId, paymentId: row.paymentId, action: result.action },
+    "Webhook outcome committed");
+  return result;
 }

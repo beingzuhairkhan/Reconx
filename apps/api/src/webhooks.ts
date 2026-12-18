@@ -12,7 +12,11 @@ export async function acceptWebhook(provider: string, raw: Buffer | undefined, s
   const cashfree = provider !== "razorpay" && verify(raw, signature, config.WEBHOOK_CASHFREE_SECRET);
   if (!razorpay && !cashfree) throw new UnauthorizedException("Invalid webhook signature");
   let event;
-  try { event = parseWebhookBody(raw.toString("utf8")); }
+  let body: string;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
+    event = parseWebhookBody(body);
+  }
   catch { throw new BadRequestException("Invalid webhook envelope"); }
   const gateway = event.data.gateway;
   if (provider !== "payments" && provider !== gateway || event.id !== eventId) throw new BadRequestException("Webhook identity does not match");
@@ -36,7 +40,7 @@ export async function acceptWebhook(provider: string, raw: Buffer | undefined, s
   try {
     await transaction(async session => {
       await admit(m, item.queue, session);
-      await new m.models.webhook({ _id: id, eventId, gateway, raw: raw.toString("utf8"), hash, createdAt: now,
+      await new m.models.webhook({ _id: id, eventId, gateway, raw: body, hash, createdAt: now,
         headers: { eventId, signature, contentType: "application/json" }, paymentId: event.data.payment_id, orderId: event.data.order_id,
       }).save({ session });
       await m.work.insertOne(item, { session });
