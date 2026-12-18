@@ -17,15 +17,28 @@ export function verify(raw: Buffer, signature: string, secret: string): boolean 
   return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
 
-export function parseEvent(body: unknown) {
+export function parseEvent(body: unknown, originalAmount?: string) {
   const event = envelope.parse(body);
   const date = timestamp(event.created_at);
   if (event.type.startsWith("refund.") && !event.data.refund_id) throw new Error("Missing refund ID");
-  if (money(String(event.data.amount)) <= 0) throw new Error("Expected a positive amount");
-  return { ...event, date };
+  const amountPaise = money(originalAmount ?? String(event.data.amount));
+  if (amountPaise <= 0) throw new Error("Expected a positive amount");
+  return { ...event, date, amountPaise };
 }
 
 export type Event = ReturnType<typeof parseEvent>;
+
+export function parseWebhookBody(raw: string): Event {
+  const amounts = new WeakMap<object, string>();
+  const parse = JSON.parse as (text: string, revive: (
+    this: object, key: string, value: unknown, context?: { source?: string }
+  ) => unknown) => { data?: object };
+  const body = parse(raw, function (key, value, context) {
+    if (key === "amount" && typeof value === "number" && context?.source) amounts.set(this, context.source);
+    return value;
+  });
+  return parseEvent(body, body?.data && amounts.get(body.data));
+}
 
 export function eventEvidence(event: Event, source: "signed_webhook" | "replay_fixture", line = 0): Evidence {
   const refund = event.type.startsWith("refund.");
@@ -34,7 +47,7 @@ export function eventEvidence(event: Event, source: "signed_webhook" | "replay_f
   return {
     sourceId: `${source}:${event.id}`, source, line, raw: { envelope: JSON.stringify(event) },
     kind: refund ? "refund" : "payment", key: paymentKey(data.gateway, id), id, date: event.date,
-    currency: "INR", amount: money(String(data.amount)), gateway: data.gateway, orderId: data.order_id,
+    currency: "INR", amount: event.amountPaise, gateway: data.gateway, orderId: data.order_id,
     paymentId: data.payment_id, status: refund ? event.type.split(".")[1] : event.type === "payment.captured" ? "SUCCESS" : "FAILED",
   };
 }

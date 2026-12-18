@@ -1,0 +1,104 @@
+import { Job, Worker } from "bullmq";
+import { randomUUID } from "node:crypto";
+import { config, redisOptions } from "../../../packages/config/src/env";
+import { closeDatabase, collections, initializeDatabase, jobs, log, Work } from "../../api/src/database";
+import { processWebhook } from "../../api/src/finance";
+import { importCsv } from "../../api/src/ingestion";
+import { closeQueues, dispatch, queue, release, schedule } from "../../api/src/queue";
+import { inspectSettlementImport, notify, reconcileRun } from "../../api/src/run";
+import { requestRefund } from "../../api/src/refunds";
+
+async function main() {
+  await initializeDatabase();
+  const m = await collections();
+  const workerId = randomUUID();
+  const terminal = async (item: Work, status: "PROCESSED" | "DEAD_LETTER", result?: unknown, error?: string) =>
+    release(m, item, { status, result, error, ...(status === "PROCESSED" && { progress: 100 }) });
+
+  const workers = jobs.map(name => {
+    const worker = new Worker<{ id: string }>(name, async (job: Job<{ id: string }>) => {
+      const item = await m.work.findOne({ _id: job.data.id });
+      if (!item) throw new Error("Durable job is missing");
+      if (item.status === "PROCESSED" || item.status === "DEAD_LETTER") return;
+      const signal = AbortSignal.timeout(config.JOB_TIMEOUT_MS);
+      const progress = async (percent: number) => {
+        signal.throwIfAborted();
+        await m.work.updateOne({ _id: item._id }, { $set: { progress: percent, updatedAt: new Date() } });
+        await job.updateProgress(percent);
+      };
+      await m.work.updateOne({ _id: item._id }, { $set: { status: "PROCESSING", updatedAt: new Date() }, $inc: { attempts: 1 } });
+      try {
+        let result: unknown;
+        switch (name) {
+          case "csv-import": {
+            const imported = await importCsv(item, progress, signal);
+            if (imported.source.endsWith("_settlements")) {
+              await schedule("settlement-processing", item.actor, { importId: item._id }, "totals-" + item._id);
+            }
+            result = imported;
+            break;
+          }
+          case "webhook-processing": result = await processWebhook(item); break;
+          case "reconciliation": result = await reconcileRun(item, progress, signal); break;
+          case "refund-processing": result = await requestRefund(item); break;
+          case "notification": result = await notify(item, signal); break;
+          case "report-generation": result = { type: item.input.type }; break;
+          case "settlement-processing": result = await inspectSettlementImport(item, signal); break;
+        }
+        await terminal(item, "PROCESSED", result);
+        log.info({ jobId: item._id, queue: name }, "Job processed");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Processing failed";
+        await m.work.updateOne({ _id: item._id }, { $set: { status: "FAILED", error: message, updatedAt: new Date() } });
+        log.warn({ jobId: item._id, queue: name, attempt: job.attemptsMade + 1 }, "Job failed");
+        throw error;
+      }
+    }, { connection: redisOptions(true), concurrency: name === "reconciliation" ? 1 : config.JOB_CONCURRENCY,
+      maxStalledCount: 2, metrics: { maxDataPoints: 1440 } });
+    worker.on("error", () => log.warn({ queue: name }, "Worker connection or processing error"));
+    return worker;
+  });
+
+  let scanning: Promise<void> | undefined;
+  const recover = () => {
+    scanning ??= (async () => {
+      for (const name of jobs) {
+        const items = await m.work.find({ queue: name, status: { $in: ["RECEIVED", "QUEUED", "FAILED", "PROCESSING"] },
+          dispatchAfter: { $lte: new Date() } }).sort({ dispatchAfter: 1 }).limit(100).toArray();
+        for (const item of items) {
+          const job = await queue(name).getJob(item._id);
+          if (!job) {
+            if ((item.attempts ?? 0) >= 5) await terminal(item, "DEAD_LETTER", undefined, item.error ?? "Retry budget exhausted");
+            else await dispatch(item);
+          } else if (await job.getState() === "failed") {
+            await terminal(item, "DEAD_LETTER", undefined, job.failedReason);
+          }
+          await m.work.updateOne({ _id: item._id }, { $set: { dispatchAfter: new Date(Date.now() + 5000) } });
+        }
+      }
+    })().catch(() => log.warn("Durable queue sweep will retry")).finally(() => { scanning = undefined; });
+  };
+  await Promise.all(workers.map(worker => worker.waitUntilReady()));
+  const heartbeat = async () => {
+    await m.workers.updateOne({ _id: workerId }, { $set: { seenAt: new Date() } }, { upsert: true });
+  };
+  await heartbeat();
+  log.info("ReconX worker connected to MongoDB and Redis");
+  const timer = setInterval(recover, 1000);
+  const pulse = setInterval(() => void heartbeat().catch(() => log.warn("Worker heartbeat unavailable")), 5000);
+  recover();
+  const stop = async () => {
+    clearInterval(timer);
+    clearInterval(pulse);
+    await scanning;
+    await Promise.all(workers.map(worker => worker.close()));
+    await m.workers.deleteOne({ _id: workerId });
+    await closeQueues();
+    await closeDatabase();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+}
+
+main().catch(() => { log.fatal("Worker startup failed"); process.exit(1); });
+
