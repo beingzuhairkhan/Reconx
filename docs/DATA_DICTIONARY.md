@@ -18,3 +18,5 @@ The challenge describes orders in November 2026 IST. The settlement, remittance 
 IDs are strings, including numeric Cashfree IDs and AWBs with leading zeros. Only payment exports explicitly carry currency. Other files are INR under the challenge contract. Bank gateway references appear as the second segment of NEFT narrations. Courier transfers use the second segment of IMPS narrations. Transfers for ordinary business activity coexist with reconciliation entries.
 
 No exact CSV row duplicates were observed. Settlement IDs, UTRs and courier remittance references repeat by design. Payment, refund, dispute and AWB identifiers are individually unique within their respective supplied feeds. There are 24 Razorpay payment events outside the exported file and 15 exported captures with absent order IDs. Sixteen exported captures have no payment allocation across both gateways. These are source observations before applying any timing or event-evidence rules.
+
+Four gateway NEFT rows encode negative net settlements in the credit column. The signed value is used when matching the batch. The original credit cell is retained.
