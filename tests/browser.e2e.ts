@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 
 test("Browser workflow covers sign-in, run inspection, investigation, detail and CSV download", { timeout: 180000 }, async t => {
   const base = process.env.RECONX_WEB_URL ?? "http://localhost:3000";
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const page = await context.newPage();
@@ -32,7 +32,7 @@ test("Browser workflow covers sign-in, run inspection, investigation, detail and
   await nav.getByRole("link", { name: "Exceptions", exact: true }).click();
   await page.getByRole("button", { name: "Investigate" }).first().click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Status", { exact: true }).selectOption("INVESTIGATING");
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).selectOption("INVESTIGATING");
   await dialog.getByLabel("Investigation notes").fill("Synthetic browser verification");
   await dialog.getByRole("button", { name: "Save investigation" }).click();
   await page.getByText("Investigation updated", { exact: true }).waitFor();

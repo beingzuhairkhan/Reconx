@@ -10,7 +10,7 @@ const publicScopes = new Set(["auth", "dashboard", "imports", "orders", "payment
 type Context = { params: Promise<{ segments: string[] }> };
 
 async function proxy(req: NextRequest, context: Context) {
-  const { segments } = await context.params;
+  const segments = (await context.params).segments.map(value => value.replace(/%3A/gi, ":"));
   if (!publicScopes.has(segments[0]) || segments.some(part => !/^[\w:.-]{1,250}$/.test(part) || part === "." || part === "..")) {
     return Response.json({ message: "Route unavailable" }, { status: 404 });
   }

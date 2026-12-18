@@ -15,6 +15,7 @@ export type Row = {
   currency?: string; amount?: number; bankDebit?: number; difference?: number; expected?: number; actual?: number; exposure?: number; progress?: number; error?: string;
   input?: Record<string, string>; result?: Record<string, unknown>; lines?: { account: string; side: string; amount: number }[];
   sourceIds?: string[]; line?: number; raw?: Record<string, string>; fields?: string[];
+  fee?: number; tax?: number; courier?: string; collected?: number; entity?: string; evidenceStatus?: string; financialImpact?: number;
 };
 export type PageData = { items: Row[]; total: number; page: number; limit: number };
 export type Dates = { from?: string; to?: string };
@@ -58,6 +59,7 @@ function Investigation({ row }: { row: Row }) {
       <div><dt>Exception ID</dt><dd className="mono">{row._id}</dd></div><div><dt>Detected</dt><dd>{day(row.detectedAt)}</dd></div>
       <div><dt>Expected</dt><dd>{money(row.expected ?? 0, row.currency)}</dd></div><div><dt>Actual</dt><dd>{money(row.actual ?? 0, row.currency)}</dd></div>
       <div><dt>Difference (paise)</dt><dd>{row.difference ?? 0}</dd></div><div><dt>Severity</dt><dd><Status value={row.severity} /></dd></div>
+      <div><dt>Outstanding exposure</dt><dd>{money(row.exposure ?? 0, row.currency)}</dd></div>
     </dl>
     {row.sourceIds?.[0] && <Link className="text-link" href={"/transactions/" + encodeURIComponent(row.sourceIds[0])}>Open source evidence <ArrowUpRight size={15} /></Link>}
     <form className="form-stack" onSubmit={async event => {
@@ -82,7 +84,7 @@ const gatewayColumn: Column = { header: "Gateway", cell: row => row.gateway ? ti
 const statusColumn: Column = { header: "Status", cell: row => <Status value={row.status ?? row.certainty} /> };
 const amountColumn: Column = { header: "Amount", cell: row => row.amount === undefined ? "—" : money(row.bankDebit ? -row.bankDebit : row.amount, row.currency) };
 const detailLink = (row: Row, label: string, sourceId = row._id) =>
-  <Link className="table-link mono" href={"/transactions/" + encodeURIComponent(sourceId)}>{label} <ArrowUpRight size={13} /></Link>;
+  <Link prefetch={false} className="table-link mono" href={"/transactions/" + encodeURIComponent(sourceId)}>{label} <ArrowUpRight size={13} /></Link>;
 
 function ledgerDialog(row: Row) {
   return <Modal title={title(row.type ?? "Journal")} description={row._id}
@@ -121,11 +123,31 @@ function columns(mode: string): Column[] {
     { header: "Accepted / rejected", cell: row => row.result ? String(row.result.accepted) + " / " + String(row.result.rejected) : row.error ?? "—" },
     { header: "Rejections", cell: row => <a className="text-link" href={"/api/recon/imports/" + row._id + "/errors"}><ArrowDownToLine size={15} /> CSV</a> },
   ];
+  if (mode === "settlements") return [
+    { header: "Settlement", cell: row => detailLink(row, row.id ?? "Allocation") }, gatewayColumn,
+    { header: "Reference", cell: row => <><strong>{row.ref}</strong><small>{row.entity}</small></> },
+    dateColumn, { ...amountColumn, header: "Gross" },
+    { header: "Fee", cell: row => money(row.fee ?? 0) }, { header: "GST", cell: row => money(row.tax ?? 0) },
+    { header: "Net", cell: row => money((row.amount ?? 0) - (row.fee ?? 0) - (row.tax ?? 0)) },
+  ];
+  if (mode === "bank-statements") return [
+    { header: "Bank reference", cell: row => detailLink(row, row.ref ?? row.id?.slice(0, 14) ?? "Bank entry") },
+    dateColumn, { header: "Movement", cell: row => row.bankDebit ? "Debit" : "Credit" }, amountColumn,
+    { header: "Channel", cell: row => row.category === "cod" ? "Courier" : row.category === "gateway" ? "Gateway" : "Other" },
+  ];
+  if (mode === "cod-remittances") return [
+    { header: "Courier / AWB", cell: row => detailLink(row, row.courier + " / " + row.id) }, orderColumn,
+    { header: "Remittance", cell: row => row.ref }, dateColumn,
+    { header: "Collected", cell: row => money(row.collected ?? 0) }, { ...amountColumn, header: "Remitted" },
+  ];
+  if (mode === "chargebacks") return [
+    { header: "Dispute", cell: row => detailLink(row, row.id ?? "Dispute") }, gatewayColumn,
+    { header: "Payment", cell: row => row.paymentId }, dateColumn, amountColumn, statusColumn,
+    { header: "Expected deduction", cell: row => money(row.financialImpact ?? 0, row.currency) },
+    { header: "Evidence", cell: row => title(row.evidenceStatus ?? "not_provided") },
+  ];
   return [
-    { header: mode === "bank-statements" ? "Bank reference" : "Reference", cell: row => detailLink(row, row.ref ?? row.id ?? row._id) },
-    ...(!["bank-statements", "settlements"].includes(mode) ? [orderColumn] : []),
-    ...(!["bank-statements", "cod-remittances"].includes(mode) ? [gatewayColumn] : []),
-    dateColumn, amountColumn, statusColumn,
+    { header: "Reference", cell: row => detailLink(row, row.id ?? row._id) }, orderColumn, gatewayColumn, dateColumn, amountColumn, statusColumn,
   ];
 }
 
@@ -151,14 +173,16 @@ export function RecordTable({ endpoint, mode, dates, initialSearch = "", filters
         {mode !== "imports" && mode !== "matches" && <label className="filter-search"><Search size={16} />
           <input name="q" aria-label="Exact reference" placeholder="Search exact reference" defaultValue={initialSearch} /></label>}
         {!dateOnly.includes(mode) && <>
-          <select aria-label="Filter by gateway" name="gateway"><option value="">All gateways</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option></select>
+          {!["cod-remittances", "bank-statements"].includes(mode) && <select aria-label="Filter by gateway" name="gateway"><option value="">All gateways</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option></select>}
           {mode === "exceptions" && <select name="status" aria-label="Investigation status"><option value="">All statuses</option>{["OPEN", "INVESTIGATING", "RESOLVED", "IGNORED"].map(item => <option key={item} value={item}>{title(item)}</option>)}</select>}
           <Button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}><Filter size={15} /> More filters</Button>
         </>}
         <Button type="submit" variant="primary">Apply filters</Button>
       </div>
       {!dateOnly.includes(mode) && <div className="filter-row advanced" hidden={!advanced}>
-        <label>Order ID<input name="orderId" /></label><label>Payment ID<input name="paymentId" /></label><label>Settlement ID<input name="settlementId" /></label>
+        {!["settlements", "bank-statements", "chargebacks"].includes(mode) && <label>Order ID<input name="orderId" /></label>}
+        {!["cod-remittances", "bank-statements"].includes(mode) && <label>Payment ID<input name="paymentId" /></label>}
+        {["exceptions", "matches", "settlements"].includes(mode) && <label>Settlement ID<input name="settlementId" /></label>}
         {["exceptions", "matches"].includes(mode) && <><label>Exception type<input name="code" placeholder="e.g. MISSING_SETTLEMENT" /></label>
           <label>Stage<select name="stage"><option value="">All stages</option>{["orders", "settlements", "bank", "cod", "refunds", "chargebacks"].map(item => <option key={item} value={item}>{title(item)}</option>)}</select></label></>}
         {mode !== "webhook-events" && <><label>Minimum paise<input name="min" type="number" /></label><label>Maximum paise<input name="max" type="number" /></label></>}

@@ -147,7 +147,7 @@ function Reconciliation({ dates }: { dates: Dates }) {
   const [tab, setTab] = useState("all");
   const [historyPage, setHistoryPage] = useState(1);
   const runs = useQuery({ queryKey: ["runs", historyPage, dates], queryFn: () =>
-    api<PageData>("reconciliation/runs?" + queryString({ ...dates, limit: 8, page: historyPage })), refetchInterval: 2200 });
+    api<PageData>("reconciliation/runs?" + queryString({ limit: 8, page: historyPage })), refetchInterval: 4000 });
   const execute = useMutation({
     mutationFn: (asOf?: string) => api<Row>("reconciliation/runs", { method: "POST", body: JSON.stringify(asOf ? { asOf } : {}) }),
     onSuccess: row => { setSelected(row._id); void client.invalidateQueries(); toast.success("Reconciliation queued"); },
@@ -259,12 +259,13 @@ function Detail({ id }: { id: string }) {
     <section className="panel"><div className="panel-head"><div><h2>Matching explanation</h2><p>Rules evaluated against this transaction’s source records.</p></div></div>
       {!decisions.length ? <Empty text="The latest run has no matching decisions for these records." /> :
         <div className="activity-list">{decisions.map(row => <div key={row._id}><div><strong>{title(row.code ?? "")}</strong><small>{row.explanation}</small>
-          <small>{row.fields?.length ? "Matched fields: " + row.fields.join(", ") : ""} · Difference {money(row.difference ?? 0, row.currency)}</small></div><Status value={row.certainty} /></div>)}</div>}
+          <small>Expected {money(row.expected ?? 0, row.currency)} · Actual {money(row.actual ?? 0, row.currency)} · Difference {money(row.difference ?? 0, row.currency)}</small>
+          {!!row.fields?.length && <small>Compared {row.fields.join(", ")}</small>}</div><Status value={row.certainty} /></div>)}</div>}
     </section>
     <div className="dashboard-grid">
       {["order", "payment", "settlement", "bank", "refund", "chargeback", "cod"].map(kind => <section className="panel" key={kind}><div className="panel-head"><h2>{title(kind)} evidence</h2></div>
         {!evidence.some(row => row.kind === kind) ? <Empty text={"No linked " + kind + " records."} /> : <div className="evidence-list">
-          {evidence.filter(row => row.kind === kind).map(row => <details key={row._id}><summary>{row.id ?? row.ref} <span>{money(row.amount ?? 0, row.currency)}</span></summary>
+          {evidence.filter(row => row.kind === kind).map(row => <details key={row._id}><summary>{row.ref ?? row.id} <span>{money(row.bankDebit ? -row.bankDebit : row.amount ?? 0, row.currency)}</span></summary>
             <p>Source {row.source} · Row {row.line || "webhook"} · {day(row.date)}</p>
             <dl>{Object.entries(row.raw ?? {}).map(([key, value]) => <div key={key}><dt>{title(key)}</dt><dd>{value || "—"}</dd></div>)}</dl></details>)}</div>}
       </section>)}

@@ -96,12 +96,14 @@ kbd { white-space: nowrap; border: 1px solid var(--border); background: var(--su
 .system-indicator.offline i { background: var(--red); }
 .mobile-menu, .mobile-scrim { display: none; }
 
-.content { padding: 25px 26px 44px; max-width: 1740px; margin: 0 auto; display: grid; gap: 18px; }
+.content { padding: 25px 26px 44px; max-width: 1740px; margin: 0 auto; display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; }
+.content h1, .activity-list strong, .coverage dt { overflow-wrap: anywhere; }
 .page-head, .section-head { display: flex; gap: 16px; align-items: end; justify-content: space-between; margin: 3px 0 2px; }
 .page-head p, .section-head p, .panel-head p { color: var(--muted); font-size: 13px; margin-top: 6px; }
 .eyebrow { font-size: 10px; font-weight: 720; color: var(--teal-strong); letter-spacing: .09em; margin-bottom: 9px; display: flex; align-items: center; gap: 6px; }
 .button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; padding: 0 12px; min-height: 35px; border: 1px solid transparent; border-radius: 8px; font-size: 12px; font-weight: 660; }
-.button.outline { border-color: var(--border); color: var(--text); background: var(--surface); box-shadow: var(--shadow); }
+.button.outline { outline: none; border-color: var(--border); color: var(--text); background: var(--surface); box-shadow: var(--shadow); }
+.button.outline:focus-visible { outline: 2px solid var(--teal); }
 .button.outline:hover, .button.ghost:hover { background: var(--surface-hover); }
 .button.primary { background: #087e69; color: white; border-color: #087e69; }
 .button.primary:hover { background: #056c59; }
@@ -266,7 +268,9 @@ textarea { width: 100%; resize: vertical; }
 @media (max-width: 460px) {
   .breadcrumbs { display: none; }
   .operations-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi strong { font-size: 19px; }
+  .kpi { padding: 11px; }
+  .kpi strong { font-size: clamp(14px,4.4vw,19px); }
+  .head-actions { flex-wrap: wrap; }
   .kpi .tile { width: 27px; height: 27px; }
   .panel-head { padding: 13px; }
   .legend { flex-direction: column; align-items: flex-start; gap: 3px; }

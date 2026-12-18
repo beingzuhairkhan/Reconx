@@ -14,6 +14,7 @@ export default async function Page({ params }: { params: Promise<{ screen?: stri
     if (jar.has("rx_refresh")) redirect("/session");
     redirect("/login");
   }
-  return <Workspace key={screen.join("/")} user={user} active={active} detail={screen[1]} />;
+  const detail = screen[1]?.replace(/%3A/gi, ":");
+  return <Workspace key={screen.join("/")} user={user} active={active} detail={detail} />;
 }
 
