@@ -1,6 +1,6 @@
-import { checked } from "../../../packages/shared/src/money";
-import { collections, transaction, Work } from "./database";
-import { refundable } from "./finance";
+import { checked } from "../../../../packages/shared/src/money";
+import { collections, transaction, Work } from "../database/database.service";
+import { refundable } from "../reconciliation/finance.service";
 
 export async function requestRefund(work: Work) {
   const paymentKey = String(work.input.paymentKey);

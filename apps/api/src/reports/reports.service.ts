@@ -2,10 +2,10 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { mongo } from "mongoose";
 import { NotFoundException, StreamableFile } from "@nestjs/common";
-import { csvLine } from "../../../packages/shared/src/csv";
-import { rupees } from "../../../packages/shared/src/money";
-import { collections, Work } from "./database";
-import { canonical, visibleEvidence } from "./queries";
+import { csvLine } from "../../../../packages/shared/src/csv";
+import { rupees } from "../../../../packages/shared/src/money";
+import { collections, Work } from "../database/database.service";
+import { canonical, visibleEvidence } from "../reconciliation/queries.service";
 
 export const reportTypes = ["summary", "unmatched", "settlements", "bank", "refunds", "chargebacks", "cod", "ledger", "exceptions"] as const;
 export type ReportType = typeof reportTypes[number];

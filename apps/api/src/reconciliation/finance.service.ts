@@ -1,8 +1,8 @@
 import { mongo } from "mongoose";
-import { checked, sum } from "../../../packages/shared/src/money";
-import { Evidence, paymentKey } from "../../../packages/shared/src/source";
-import { eventEvidence, parseWebhookBody } from "../../../packages/shared/src/webhook";
-import { collections, Journal, Line, log, transaction, Work } from "./database";
+import { checked, sum } from "../../../../packages/shared/src/money";
+import { Evidence, paymentKey } from "../../../../packages/shared/src/source";
+import { eventEvidence, parseWebhookBody } from "../../../../packages/shared/src/webhook";
+import { collections, Journal, Line, log, transaction, Work } from "../database/database.service";
 
 export function journalLines(debit: string, credit: string, amount: number): Line[] {
   if (debit === credit || checked(amount) <= 0) throw new Error("Invalid journal accounts or amount");

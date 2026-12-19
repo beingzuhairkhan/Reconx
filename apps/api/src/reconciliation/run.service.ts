@@ -1,9 +1,10 @@
-import { config } from "../../../packages/config/src/env";
-import { reconcile } from "../../../packages/shared/src/reconcile";
-import { checked, sum } from "../../../packages/shared/src/money";
-import { collections, log, Work } from "./database";
-import { Progress } from "./ingestion";
-import { schedule } from "./queue";
+import { config } from "../../../../packages/config/src/env";
+import { reconcile } from "../../../../packages/shared/src/reconcile";
+import { checked, sum } from "../../../../packages/shared/src/money";
+import { collections, log, Work } from "../database/database.service";
+import { Progress } from "../imports/imports.service";
+import { sendSlackMessage } from "../integrations/slack.service";
+import { schedule } from "../queues/queue.service";
 
 // Rechecking durable completion times also handles a restart during the quiet period.
 export async function reconcileAfterWebhooks() {
@@ -78,14 +79,7 @@ export async function reconcileRun(work: Work, progress: Progress, signal: Abort
   return { ...result.summary, durationMs: Date.now() - start };
 }
 
-export async function notify(work: Work, signal: AbortSignal) {
-  if (!config.SLACK_WEBHOOK_URL) return { delivery: "NOT_CONFIGURED" };
-  const response = await fetch(config.SLACK_WEBHOOK_URL, { method: "POST", redirect: "error",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: "ReconX high-severity exception: " + work.input.code + " (" + work.input.exceptionId + ")" }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-  }).catch(() => { throw new Error("Slack endpoint could not be reached"); });
-  if (!response.ok) throw new Error("Slack returned HTTP " + response.status);
-  return { delivery: "DELIVERED" };
+export async function notify(work: Work) {
+  return sendSlackMessage("ReconX high-severity exception: " + work.input.code + " (" + work.input.exceptionId + ")");
 }
 
