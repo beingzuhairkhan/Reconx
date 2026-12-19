@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException, UnauthorizedException } from "@nestjs/common";
-import { config } from "../../../packages/config/src/env";
-import { digest } from "../../../packages/shared/src/source";
-import { parseWebhookBody, verify } from "../../../packages/shared/src/webhook";
-import { collections, duplicate, transaction, Work } from "./database";
-import { admit } from "./queue";
+import { config } from "../../../../packages/config/src/env";
+import { digest } from "../../../../packages/shared/src/source";
+import { parseWebhookBody, verify } from "../../../../packages/shared/src/webhook";
+import { collections, duplicate, transaction, Work } from "../database/database.service";
+import { admit } from "../queues/queue.service";
 
 export async function acceptWebhook(provider: string, raw: Buffer | undefined, signature: string | undefined, eventId: string | undefined) {
   if (!raw || !signature || !eventId) throw new BadRequestException("A signed JSON body and event ID are required");
@@ -32,15 +32,18 @@ export async function acceptWebhook(provider: string, raw: Buffer | undefined, s
   if (await existing()) return { id, duplicate: true };
   const now = new Date();
   if (Date.parse(event.date) > now.getTime() + 300_000 ||
-      config.WEBHOOK_MAX_AGE_DAYS && Date.parse(event.date) < now.getTime() - config.WEBHOOK_MAX_AGE_DAYS * 86_400_000) {
+    config.WEBHOOK_MAX_AGE_DAYS && Date.parse(event.date) < now.getTime() - config.WEBHOOK_MAX_AGE_DAYS * 86_400_000) {
     throw new UnauthorizedException("Webhook timestamp is outside the acceptance window");
   }
-  const item: Work = { _id: id, queue: "webhook-processing", actor: gateway, input: {}, status: "RECEIVED",
-    progress: 0, dispatchAfter: now, createdAt: now, updatedAt: now };
+  const item: Work = {
+    _id: id, queue: "webhook-processing", actor: gateway, input: {}, status: "RECEIVED",
+    progress: 0, dispatchAfter: now, createdAt: now, updatedAt: now
+  };
   try {
     await transaction(async session => {
       await admit(m, item.queue, session);
-      await new m.models.webhook({ _id: id, eventId, gateway, raw: body, hash, createdAt: now,
+      await new m.models.webhook({
+        _id: id, eventId, gateway, raw: body, hash, createdAt: now,
         headers: { eventId, signature, contentType: "application/json" }, paymentId: event.data.payment_id, orderId: event.data.order_id,
       }).save({ session });
       await m.work.insertOne(item, { session });
