@@ -1,8 +1,10 @@
 services:
   - type: web
     name: reconx-api
-    runtime: docker
+    runtime: node
     plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:api
     healthCheckPath: /health/ready
     envVars:
       - fromGroup: reconx-runtime
@@ -22,9 +24,10 @@ services:
         sync: false
   - type: worker
     name: reconx-worker
-    runtime: docker
+    runtime: node
     plan: starter
-    dockerCommand: node dist/apps/worker/src/main.js
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:worker
     envVars:
       - fromGroup: reconx-runtime
       - key: WEB_URL

@@ -1,6 +1,0 @@
-.git
-**/node_modules
-**/.next
-**/.env*
-dist
-output

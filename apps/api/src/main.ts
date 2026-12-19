@@ -8,10 +8,10 @@ import helmet from "helmet";
 import { Request, Response, NextFunction } from "express";
 import { randomUUID } from "node:crypto";
 import { config } from "../../../packages/config/src/env";
-import { bootstrapUsers } from "./auth";
-import { AppModule } from "./modules";
-import { closeDatabase, initializeDatabase, log } from "./database";
-import { closeQueues } from "./queue";
+import { bootstrapUsers } from "./auth/auth.service";
+import { AppModule } from "./app.module";
+import { closeDatabase, initializeDatabase, log } from "./database/database.service";
+import { closeQueues } from "./queues/queue.service";
 
 @Catch()
 class ApiErrors implements ExceptionFilter {

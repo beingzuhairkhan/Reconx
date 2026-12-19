@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Request, Response } from "express";
-import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { mongo } from "mongoose";
-import { config } from "../../../packages/config/src/env";
-import { collections, Role, transaction, User } from "./database";
+import { config } from "../../../../packages/config/src/env";
+import { collections, Role, transaction, User } from "../database/database.service";
 
 const accessAge = 900;
 const refreshAge = 7 * 86_400;
@@ -103,4 +103,11 @@ export async function logout(req: Request, res: Response) {
   res.clearCookie("rx_access", cookies);
   res.clearCookie("rx_refresh", cookies);
   return { signedOut: true };
+}
+
+@Injectable()
+export class AuthOperations {
+  login(email: string, password: string, res: Response) { return login(email, password, res); }
+  refresh(req: Request, res: Response) { return refresh(req, res); }
+  logout(req: Request, res: Response) { return logout(req, res); }
 }

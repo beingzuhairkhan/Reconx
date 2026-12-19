@@ -1,8 +1,8 @@
 import { Queue } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
-import { config, redisOptions } from "../../../packages/config/src/env";
-import { collections, duplicate, log, QueueName, transaction, Work } from "./database";
+import { config, redisOptions } from "../../../../packages/config/src/env";
+import { collections, duplicate, log, QueueName, transaction, Work } from "../database/database.service";
 import { mongo } from "mongoose";
 
 const queues = new Map<QueueName, Queue<{ id: string }>>();

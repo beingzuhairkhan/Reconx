@@ -1,8 +1,8 @@
 import mongoose, { mongo } from "mongoose";
 import pino from "pino";
-import { config } from "../../../packages/config/src/env";
-import { Decision } from "../../../packages/shared/src/reconcile";
-import { Evidence } from "../../../packages/shared/src/source";
+import { config } from "../../../../packages/config/src/env";
+import { Decision } from "../../../../packages/shared/src/reconcile";
+import { Evidence } from "../../../../packages/shared/src/source";
 import { configureModels } from "./models";
 
 export const log = pino({ level: config.LOG_LEVEL, redact: ["password", "token", "authorization", "cookie", "raw", "signature"] });

@@ -5,8 +5,8 @@ import { setTimeout as pause } from "node:timers/promises";
 import { test } from "node:test";
 import { config } from "../packages/config/src/env";
 import { headers } from "../packages/shared/src/source";
-import { closeDatabase, collections, transaction } from "../apps/api/src/database";
-import { journalLines, refundable, validateJournal } from "../apps/api/src/finance";
+import { closeDatabase, collections, transaction } from "../apps/api/src/database/database.service";
+import { journalLines, refundable, validateJournal } from "../apps/api/src/reconciliation/finance.service";
 
 const base = process.env.RECONX_API_URL ?? "http://localhost:" + config.API_PORT;
 const ns = "test-" + randomUUID();

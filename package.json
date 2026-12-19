@@ -13,6 +13,7 @@
     "build": "tsc -p tsconfig.server.json && npm run build -w @reconx/web",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && npm run typecheck -w @reconx/web",
     "lint": "eslint .",
+    "format:check": "prettier --check .github/workflows/ci.yml README.md docs/DEPLOYMENT.md render.yaml package.json",
     "test": "tsx --test tests/*.test.ts",
     "test:integration": "tsx --test tests/platform.integration.ts",
     "test:browser": "tsx --test tests/browser.e2e.ts",
@@ -26,7 +27,9 @@
     "seed": "tsx scripts/seed.ts"
   },
   "overrides": {
-    "bullmq": { "semver": "^7.8.6" }
+    "bullmq": {
+      "semver": "^7.8.6"
+    }
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
@@ -55,6 +58,7 @@
     "@types/node": "^22.18.0",
     "eslint": "^9.35.0",
     "playwright-core": "^1.65.2",
+    "prettier": "^3.10.3",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.42.0"

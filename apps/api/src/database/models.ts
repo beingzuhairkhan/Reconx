@@ -1,5 +1,5 @@
 import { Connection, Schema } from "mongoose";
-import type { Journal, Line, Webhook } from "./database";
+import type { Journal, Line, Webhook } from "./database.service";
 
 const positivePaise = {
   type: Number, required: true,

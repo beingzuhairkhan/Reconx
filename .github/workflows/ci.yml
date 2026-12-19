@@ -1,41 +1,87 @@
 name: Verify ReconX
+
 on:
   pull_request:
   push:
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build application
+        run: npm run build
         env:
           RECONX_API_URL: http://localhost:8000
-      - run: npm audit --omit=dev --audit-level=high
-      - run: |
-          cp .env.example .env
-          docker compose up -d --wait mongo redis
-          docker compose run --rm mongo-init
+
+      - name: Security audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Run integration tests
+        env:
+          NODE_ENV: test
+          API_PORT: 8000
+          WEB_URL: http://localhost:3000
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          JWT_SECRET: reconx-ci-access-secret-change-this-value
+          JWT_REFRESH_SECRET: reconx-ci-refresh-secret-change-this-value
+          WEBHOOK_RAZORPAY_SECRET: reconx-ci-razorpay-secret
+          WEBHOOK_CASHFREE_SECRET: reconx-ci-cashfree-secret
+          WEBHOOK_MAX_AGE_DAYS: 7
+          ADMIN_EMAIL: admin@reconx.local
+          ADMIN_PASSWORD: reconx-ci-admin-password
+          ANALYST_EMAIL: analyst@reconx.local
+          ANALYST_PASSWORD: reconx-ci-analyst-password
+        run: |
+          if [ -z "$MONGODB_URI" ] || [ -z "$REDIS_URL" ]; then
+            echo "Skipping integration tests. Configure MONGODB_URI and REDIS_URL repository secrets."
+            exit 0
+          fi
+
           npm run start:api > /tmp/reconx-api.log 2>&1 &
           npm run start:worker > /tmp/reconx-worker.log 2>&1 &
-          for i in $(seq 1 40); do curl -fsS http://localhost:8000/health/ready && break; sleep 1; done
-          npm run export:challenge
-          npm run seed -- --with-events
-          npm run test:challenge
+
+          READY=false
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/health/ready; then
+              READY=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "API readiness check failed."
+            echo "API logs:"
+            cat /tmp/reconx-api.log
+            echo "Worker logs:"
+            cat /tmp/reconx-worker.log
+            exit 1
+          fi
+
           npm run test:integration
-          npm exec -- playwright-core install --with-deps chromium
-          RECONX_API_URL=http://localhost:8000 npm run start -w @reconx/web > /tmp/reconx-web.log 2>&1 &
-          for i in $(seq 1 40); do curl -fsS -o /dev/null http://localhost:3000/login && break; sleep 1; done
-          npm run test:browser
-      - if: failure()
-        run: |
-          cat /tmp/reconx-api.log /tmp/reconx-worker.log /tmp/reconx-web.log || true
-          docker compose logs

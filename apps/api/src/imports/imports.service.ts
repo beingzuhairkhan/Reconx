@@ -4,10 +4,10 @@ import { pipeline } from "node:stream/promises";
 import { Request } from "express";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 import { mongo } from "mongoose";
-import { config } from "../../../packages/config/src/env";
-import { Dataset, readCsv } from "../../../packages/shared/src/source";
-import { collections, StoredEvidence, Work } from "./database";
-import { schedule } from "./queue";
+import { config } from "../../../../packages/config/src/env";
+import { Dataset, readCsv } from "../../../../packages/shared/src/source";
+import { collections, StoredEvidence, Work } from "../database/database.service";
+import { schedule } from "../queues/queue.service";
 
 const bucket = (db: mongo.Db) => new mongo.GridFSBucket(db, { bucketName: "import_files" });
 
