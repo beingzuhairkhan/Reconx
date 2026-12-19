@@ -219,6 +219,11 @@ const sources = ["store_orders", "razorpay_payments", "cashfree_payments", "razo
   "bank_statement", "cod_remittances", "refunds", "chargebacks"];
 function SettingsPanel({ user, dates }: { user: Viewer; dates: Dates }) {
   const client = useQueryClient();
+  const slackTest = useMutation({
+    mutationFn: () => api<{ delivery: string }>("integrations/slack/test", { method: "POST" }),
+    onSuccess: () => toast.success("Slack test message sent"),
+    onError: error => toast.error(error.message),
+  });
   const submit = useMutation({
     mutationFn: ({ source, file }: { source: string; file: File }) => api("imports?source=" + source, { method: "POST", body: file, headers: { "content-type": "text/csv" } }),
     onSuccess: () => { void client.invalidateQueries({ queryKey: ["imports"] }); toast.success("Import queued"); },
@@ -232,7 +237,9 @@ function SettingsPanel({ user, dates }: { user: Viewer; dates: Dates }) {
     submit.mutate({ source: String(data.get("source")), file });
   }
   return <><div className="page-head"><div><h1>Settings</h1><p>Manage data imports and view your workspace access.</p></div></div>
-    <section className="panel"><div className="panel-head"><div><h2>Workspace access</h2><p>{user.email}</p></div><Status value={user.role} /></div></section>
+    <section className="panel"><div className="panel-head"><div><h2>Workspace access</h2><p>{user.email}</p></div><div className="head-actions">
+      <Status value={user.role} />{user.role === "admin" && <Button onClick={() => slackTest.mutate()} disabled={slackTest.isPending}>
+        {slackTest.isPending ? "Sending…" : "Test Slack"}</Button>}</div></div></section>
     {user.role === "admin" && <><div className="section-head"><div><h2>CSV imports</h2><p>Choose the source schema for each file. Import errors are available as downloadable CSVs.</p></div>
       <Modal title="Import CSV" description="Choose the dataset that matches the supplied file headers."
         trigger={<Button variant="primary"><Upload size={16} /> Import CSV</Button>}>

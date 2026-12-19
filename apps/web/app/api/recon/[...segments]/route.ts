@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 const publicScopes = new Set(["auth", "dashboard", "imports", "orders", "payments", "transactions", "settlements",
   "bank-transactions", "refunds", "chargebacks", "cod-remittances", "webhooks", "reconciliation",
-  "ledger", "audit-logs", "reports", "operations"]);
+  "ledger", "audit-logs", "reports", "operations", "integrations"]);
 
 type Context = { params: Promise<{ segments: string[] }> };
 

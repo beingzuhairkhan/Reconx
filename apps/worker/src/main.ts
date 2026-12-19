@@ -1,13 +1,14 @@
 import { Job, Worker } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { config, redisOptions } from "../../../packages/config/src/env";
-import { closeDatabase, collections, initializeDatabase, jobs, log, Work } from "../../api/src/database";
-import { processWebhook } from "../../api/src/finance";
-import { importCsv } from "../../api/src/ingestion";
-import { closeQueues, dispatch, queue, release, schedule } from "../../api/src/queue";
-import { inspectSettlementImport, notify, reconcileAfterWebhooks, reconcileRun } from "../../api/src/run";
-import { requestRefund } from "../../api/src/refunds";
-import { generateReport } from "../../api/src/reports";
+import { closeDatabase, collections, initializeDatabase, jobs, log, Work } from "../../api/src/database/database.service";
+import { processWebhook } from "../../api/src/reconciliation/finance.service";
+import { importCsv } from "../../api/src/imports/imports.service";
+import { closeQueues, dispatch, queue, release, schedule } from "../../api/src/queues/queue.service";
+import { inspectSettlementImport, notify, reconcileAfterWebhooks, reconcileRun } from "../../api/src/reconciliation/run.service";
+import { ReconciliationSlackSummary, reconciliationSlackMessage, sendSlackMessage } from "../../api/src/integrations/slack.service";
+import { requestRefund } from "../../api/src/refunds/refunds.service";
+import { generateReport } from "../../api/src/reports/reports.service";
 
 async function main() {
   await initializeDatabase();
@@ -30,6 +31,7 @@ async function main() {
       await m.work.updateOne({ _id: item._id }, { $set: { status: "PROCESSING", updatedAt: new Date() }, $inc: { attempts: 1 } });
       try {
         let result: unknown;
+        let slackSummary: ReconciliationSlackSummary | undefined;
         switch (name) {
           case "csv-import": {
             const imported = await importCsv(item, progress, signal);
@@ -40,13 +42,26 @@ async function main() {
             break;
           }
           case "webhook-processing": result = await processWebhook(item); break;
-          case "reconciliation": result = await reconcileRun(item, progress, signal); break;
+          case "reconciliation": {
+            const summary = await reconcileRun(item, progress, signal);
+            result = summary;
+            slackSummary = summary;
+            break;
+          }
           case "refund-processing": result = await requestRefund(item); break;
-          case "notification": result = await notify(item, signal); break;
+          case "notification": result = await notify(item); break;
           case "report-generation": result = await generateReport(item, signal); break;
           case "settlement-processing": result = await inspectSettlementImport(item, signal); break;
         }
         await terminal(item, "PROCESSED", result);
+        if (slackSummary) {
+          try {
+            await sendSlackMessage(reconciliationSlackMessage(slackSummary));
+          } catch (error) {
+            log.error({ jobId: item._id, reason: error instanceof Error ? error.message : "Unknown error" },
+              "Could not send reconciliation summary to Slack");
+          }
+        }
         log.info({ jobId: item._id, queue: name }, "Job processed");
       } catch (error) {
         const message = error instanceof Error ? error.message : "Processing failed";
