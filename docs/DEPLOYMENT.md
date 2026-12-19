@@ -6,13 +6,15 @@ Provision a MongoDB Atlas replica-set-backed cluster. Create a database user wit
 
 Provision a Redis-compatible managed service with native Redis protocol, Redis 6.2 or newer, persistence and noeviction. Use rediss:// for managed TLS when available. Share one REDIS_URL between the API and worker. Both processes validate configuration on startup.
 
+For GitHub Actions, add repository secrets named MONGODB_URI and REDIS_URL. Use isolated CI databases and permit the selected GitHub-hosted runner to connect. The workflow skips integration tests if either secret is missing.
+
 ## Render
 
-Create a Blueprint against render.yaml. The repository root is the Docker build context. The Blueprint starts the API container and runs a separate background worker from the same image. Enter WEB_URL as the HTTPS production frontend origin, along with MONGODB_URI, REDIS_URL and initial account credentials. Use strong passwords. The API creates missing bootstrap accounts. Changing a bootstrap variable alone does not rotate an existing user's password.
+Create a Blueprint against render.yaml. It provisions separate native Node.js API and background worker services. Enter WEB_URL as the HTTPS production frontend origin, along with MONGODB_URI, REDIS_URL and initial account credentials. Use strong passwords. The API creates missing bootstrap accounts. Changing a bootstrap variable alone does not rotate an existing user's password.
 
 Render generates separate JWT and webhook signing secrets. Configure the sandbox sender with the corresponding gateway secret. Set WEBHOOK_MAX_AGE_DAYS=0 for a time-boxed test of the historical fixture on an isolated environment. Use an appropriate age limit for newly generated sandbox traffic. The API accepts the challenge emitter envelope at /webhooks/payments and /api/v1/webhooks/{provider}. [Render Blueprint specification](https://render.com/docs/blueprint-spec)
 
-For Slack notifications, add SLACK_WEBHOOK_URL on the worker as a secret. The worker accepts a Slack incoming webhook URL, uses a five-second HTTP timeout, and retries failures through BullMQ. Without this value, a notification job records NOT_CONFIGURED. An error after Slack accepts a message can make delivery ambiguous because the service does not expose an idempotency key for this endpoint.
+For Slack notifications, set SLACK_WEBHOOK_URL as a secret on both the API and worker. Completed reconciliation runs send an order/match/mismatch/cash-missing summary and dashboard link; high-severity findings also send alerts. Requests use a five-second AbortController timeout and retry network errors or HTTP 5xx up to three times after the initial request, waiting 1, 2, and 4 seconds. HTTP 4xx responses are not retried. Failed attempts are logged and do not change a completed reconciliation result. Admins can verify delivery from Settings → Test Slack, which calls POST /api/v1/integrations/slack/test. Without the URL, delivery is logged as NOT_CONFIGURED. Slack incoming webhooks do not provide an idempotency key, so a timeout after Slack accepts a message can make delivery ambiguous.
 
 ## Vercel
 
