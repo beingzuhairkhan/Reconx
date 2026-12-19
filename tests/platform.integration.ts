@@ -19,8 +19,10 @@ async function json(path: string, value: unknown, method = "POST", extra: Record
   return request(path, { method, headers: { "content-type": "application/json", ...extra }, body: JSON.stringify(value) });
 }
 async function job(path: string, terminal = "PROCESSED") {
-  for (let attempts = 0; attempts < 90; attempts++) {
+  const automatic = path.startsWith("reconciliation/runs/live-");
+  for (let attempts = 0; attempts < 90 + (automatic ? config.RECONCILE_IDLE_SECONDS * 2 : 0); attempts++) {
     const response = await request(path);
+    if (automatic && response.status === 404) { await pause(500); continue; }
     assert.equal(response.status, 200);
     const data = await response.json();
     const state = data.job?.status ?? data.status;
@@ -184,6 +186,32 @@ test("ReconX integration with NestJS, MongoDB replica set and BullMQ", { timeout
     const generated = await job("reports/" + (await generation.json())._id);
     assert.ok(generated.result.fileId);
     assert.equal(await (await request("reports/" + generated._id + "/file")).text(), content);
+  });
+
+  await t.test("a later signed refund updates an automatic run and preserves the analyst's work",
+    { skip: !config.RECONCILE_IDLE_SECONDS }, async () => {
+    const m = await collections();
+    const extra = ns + "-extra";
+    const updatedFinding = async (delivery: ReturnType<typeof signed>) => {
+      const response = await deliver(delivery);
+      assert.equal(response.status, 202);
+      const { id } = await response.json();
+      await job("webhooks/events/" + id);
+      const run = await job("reconciliation/runs/live-" + id);
+      assert.equal(run.input.trigger, "signed_webhooks");
+      const finding = await m.exceptions.findOne({ code: "DUPLICATE_SUCCESSFUL_PAYMENT", paymentId: extra, lastRunId: run._id });
+      assert.ok(finding);
+      return finding;
+    };
+    const first = await updatedFinding(signed(ns + "-second-capture", "payment.captured", extra, 100, undefined, 25));
+    assert.equal(first.exposure, 10000);
+    const update = await json("reconciliation/exceptions/" + first._id, { status: "INVESTIGATING", note: "Check second charge" }, "PATCH");
+    assert.equal(update.status, 200);
+    const after = await updatedFinding(signed(ns + "-compensated", "refund.processed", extra, 100, ns + "-ref-extra", 30));
+    assert.equal(after._id, first._id);
+    assert.equal(after.exposure, 0);
+    assert.equal(after.status, "INVESTIGATING");
+    assert.equal(after.note, "Check second charge");
   });
 
   await t.test("an unresolved dependency reaches dead letter with its signed evidence intact", async () => {

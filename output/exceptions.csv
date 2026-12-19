@@ -63,8 +63,8 @@ MISSING_COD_REMITTANCE,PG104374,,878.40,No courier remittance references this CO
 MISSING_COD_REMITTANCE,PG104138,,559.20,No courier remittance references this COD order after the ten-day delivery deadline.
 MISSING_COD_REMITTANCE,PG102113,,385.75,No courier remittance references this COD order after the ten-day delivery deadline.
 COD_REMITTANCE_MISMATCH,PG104372,716892321711,100.00,The courier remitted a different amount from the cash it collected.
-MISSING_BANK_CREDIT,,setl_t7rhN3EfRde7,79720.43,The transfer reference is absent from the bank credits within the covered dates.
-BANK_AMOUNT_MISMATCH,,84124710,250.00,The bank credit total differs from the net amount for its transfer reference.
+MISSING_BANK_CREDIT,,setl_t7rhN3EfRde7,79720.43,No bank credit references transfer UTR231010945975 within the covered dates.
+BANK_AMOUNT_MISMATCH,,84124710,250.00,Transfer UTR919520984634 shows INR 23383.04 at the bank against INR 23633.04 due.
 REFUND_FAILED,PG104189,9639052986,1198.50,The store recorded a refund but the gateway reported that this refund failed.
 REFUND_FAILED,PG102478,pay_Fs9jQMFXLnCD7h,549.00,The store recorded a refund but the gateway reported that this refund failed.
 REFUND_FAILED,PG104172,pay_axwTPCmaB5UKm8,498.00,The store recorded a refund but the gateway reported that this refund failed.

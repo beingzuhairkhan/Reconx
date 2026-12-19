@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: reconx-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health/ready
+    envVars:
+      - fromGroup: reconx-runtime
+      - key: WEB_URL
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ANALYST_EMAIL
+        sync: false
+      - key: ANALYST_PASSWORD
+        sync: false
+  - type: worker
+    name: reconx-worker
+    runtime: docker
+    plan: starter
+    dockerCommand: node dist/apps/worker/src/main.js
+    envVars:
+      - fromGroup: reconx-runtime
+      - key: WEB_URL
+        fromService:
+          type: web
+          name: reconx-api
+          envVarKey: WEB_URL
+      - key: MONGODB_URI
+        fromService:
+          type: web
+          name: reconx-api
+          envVarKey: MONGODB_URI
+      - key: REDIS_URL
+        fromService:
+          type: web
+          name: reconx-api
+          envVarKey: REDIS_URL
+envVarGroups:
+  - name: reconx-runtime
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEBHOOK_RAZORPAY_SECRET
+        generateValue: true
+      - key: WEBHOOK_CASHFREE_SECRET
+        generateValue: true
+      - key: WEBHOOK_MAX_AGE_DAYS
+        value: "7"

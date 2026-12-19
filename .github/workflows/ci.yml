@@ -1,0 +1,41 @@
+name: Verify ReconX
+on:
+  pull_request:
+  push:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          RECONX_API_URL: http://localhost:8000
+      - run: npm audit --omit=dev --audit-level=high
+      - run: |
+          cp .env.example .env
+          docker compose up -d --wait mongo redis
+          docker compose run --rm mongo-init
+          npm run start:api > /tmp/reconx-api.log 2>&1 &
+          npm run start:worker > /tmp/reconx-worker.log 2>&1 &
+          for i in $(seq 1 40); do curl -fsS http://localhost:8000/health/ready && break; sleep 1; done
+          npm run export:challenge
+          npm run seed -- --with-events
+          npm run test:challenge
+          npm run test:integration
+          npm exec -- playwright-core install --with-deps chromium
+          RECONX_API_URL=http://localhost:8000 npm run start -w @reconx/web > /tmp/reconx-web.log 2>&1 &
+          for i in $(seq 1 40); do curl -fsS -o /dev/null http://localhost:3000/login && break; sleep 1; done
+          npm run test:browser
+      - if: failure()
+        run: |
+          cat /tmp/reconx-api.log /tmp/reconx-worker.log /tmp/reconx-web.log || true
+          docker compose logs

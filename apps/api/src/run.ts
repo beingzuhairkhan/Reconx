@@ -5,6 +5,20 @@ import { collections, log, Work } from "./database";
 import { Progress } from "./ingestion";
 import { schedule } from "./queue";
 
+// Rechecking durable completion times also handles a restart during the quiet period.
+export async function reconcileAfterWebhooks() {
+  if (!config.RECONCILE_IDLE_SECONDS) return;
+  const m = await collections();
+  const latest = await m.work.findOne({ queue: "webhook-processing", status: "PROCESSED" },
+    { sort: { updatedAt: -1, _id: -1 }, projection: { updatedAt: 1 } });
+  if (!latest || Date.now() - latest.updatedAt.getTime() < config.RECONCILE_IDLE_SECONDS * 1000) return;
+  const run = await m.work.findOne({ queue: "reconciliation", createdAt: { $gte: latest.updatedAt },
+    "input.asOf": { $exists: false } }, { projection: { _id: 1 } });
+  if (run) return;
+  if (await m.admission.findOne({ _id: { $in: ["webhook-processing", "csv-import", "reconciliation"] }, active: { $gt: 0 } })) return;
+  await schedule("reconciliation", "worker", { trigger: "signed_webhooks" }, "live-" + latest._id);
+}
+
 export async function inspectSettlementImport(work: Work, signal: AbortSignal) {
   const m = await collections();
   signal.throwIfAborted();
@@ -43,10 +57,16 @@ export async function reconcileRun(work: Work, progress: Progress, signal: Abort
     await m.decisions.bulkWrite(batch.map(row => ({ updateOne: { filter: { _id: work._id + "-" + row.id },
       update: { $setOnInsert: { ...row, runId: work._id, recordedAt: work.createdAt } }, upsert: true } })), { ordered: false });
     const issues = batch.filter(row => row.certainty === "review");
+    // Refresh finding amounts without resetting investigation notes or overwriting a newer run.
     if (issues.length) await m.exceptions.bulkWrite(issues.map(row => ({ updateOne: {
       filter: { _id: row.id },
-      update: { $setOnInsert: { ...row, status: "OPEN", detectedAt: work.createdAt, updatedAt: work.createdAt },
-        $max: { lastSeenAt: work.createdAt }, $set: { lastRunId: work._id } }, upsert: true,
+      update: [{ $replaceWith: { $cond: [
+        { $lte: [{ $ifNull: ["$lastSeenAt", new Date(0)] }, work.createdAt] },
+        { $mergeObjects: [
+          { $literal: { status: "OPEN", detectedAt: work.createdAt, updatedAt: work.createdAt } },
+          "$$ROOT", { $literal: { ...row, lastRunId: work._id, lastSeenAt: work.createdAt } },
+        ] }, "$$ROOT",
+      ] } }], upsert: true,
     } })), { ordered: false });
     await progress(Math.min(95, 30 + Math.floor(65 * (i + batch.length) / result.decisions.length)));
   }

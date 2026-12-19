@@ -117,6 +117,7 @@ test("Only completed refunds for the extra capture reduce the duplicate balance"
   assert.equal(duplicate({ ...refund, paymentId: primary.id }).exposure, extra.amount);
   assert.equal(duplicate({ ...refund, amount: 4200 }).exposure, 5800);
   assert.equal(duplicate(refund).exposure, 0);
+  assert.equal(duplicate(refund).id, duplicate({ ...refund, status: "failed" }).id);
   assert.equal(duplicate(refund).actual, extra.amount);
   assert.match(duplicate(refund).explanation, /fully refunded/);
   const refunded = { ...order, status: "refunded" };

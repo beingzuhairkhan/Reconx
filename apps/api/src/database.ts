@@ -86,6 +86,7 @@ export async function initializeDatabase() {
     m.projections.createIndex({ gateway: 1, id: 1 }, { unique: true }),
     m.work.createIndex({ queue: 1, createdAt: -1 }),
     m.work.createIndex({ queue: 1, status: 1, dispatchAfter: 1 }),
+    m.work.createIndex({ queue: 1, status: 1, updatedAt: -1, _id: -1 }),
     m.workers.createIndex({ seenAt: 1 }, { expireAfterSeconds: 60 }),
     m.decisions.createIndex({ runId: 1, stage: 1, certainty: 1, date: -1 }),
     m.decisions.createIndex({ runId: 1, sourceIds: 1 }),

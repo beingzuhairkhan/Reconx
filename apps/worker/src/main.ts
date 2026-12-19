@@ -5,7 +5,7 @@ import { closeDatabase, collections, initializeDatabase, jobs, log, Work } from 
 import { processWebhook } from "../../api/src/finance";
 import { importCsv } from "../../api/src/ingestion";
 import { closeQueues, dispatch, queue, release, schedule } from "../../api/src/queue";
-import { inspectSettlementImport, notify, reconcileRun } from "../../api/src/run";
+import { inspectSettlementImport, notify, reconcileAfterWebhooks, reconcileRun } from "../../api/src/run";
 import { requestRefund } from "../../api/src/refunds";
 import { generateReport } from "../../api/src/reports";
 
@@ -61,6 +61,7 @@ async function main() {
   });
 
   let scanning: Promise<void> | undefined;
+  let nextReconciliationCheck = 0;
   const recover = () => {
     scanning ??= (async () => {
       for (const name of jobs) {
@@ -76,6 +77,10 @@ async function main() {
           }
           await m.work.updateOne({ _id: item._id }, { $set: { dispatchAfter: new Date(Date.now() + 5000) } });
         }
+      }
+      if (Date.now() >= nextReconciliationCheck) {
+        nextReconciliationCheck = Date.now() + 3000;
+        await reconcileAfterWebhooks();
       }
     })().catch(() => log.warn("Durable queue sweep will retry")).finally(() => { scanning = undefined; });
   };

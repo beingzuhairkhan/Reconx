@@ -1,4 +1,4 @@
-import { checked, sum } from "./money";
+import { checked, rupees, sum } from "./money";
 import { digest, elapsedDays, Evidence, paymentKey } from "./source";
 
 type Stage = "orders" | "settlements" | "bank" | "cod" | "refunds" | "chargebacks";
@@ -36,10 +36,11 @@ export function reconcile(input: Evidence[], asOf?: string) {
     certainty: Decision["certainty"] = "review", references: Partial<Pick<Decision, "orderId" | "paymentId" | "settlementId" | "gateway" | "fields" | "exposure">> = {}) {
     const first = evidence[0];
     const sourceIds = [...new Set(evidence.map(row => row.sourceId))].sort();
+    const identity = code === "DUPLICATE_SUCCESSFUL_PAYMENT" ? evidence.filter(row => row.kind !== "refund") : evidence;
     const difference = checked(actual - expected);
     const exposure = references.exposure ?? (Math.abs(difference) || Math.abs(expected) || Math.abs(actual));
     decisions.push({
-      id: digest(JSON.stringify([stage, code, ...new Set(evidence.map(row => `${row.kind}:${row.key}`))])),
+      id: digest(JSON.stringify([stage, code, ...new Set(identity.map(row => `${row.kind}:${row.key}`))])),
       stage, code, certainty, expected, actual, difference, exposure, explanation, sourceIds,
       orderId: evidence.find(row => row.orderId)?.orderId,
       paymentId: evidence.find(row => row.kind !== "settlement" && row.paymentId)?.paymentId ?? evidence.find(row => row.kind === "cod")?.id,
@@ -232,14 +233,15 @@ export function reconcile(input: Evidence[], asOf?: string) {
       if (due) cashMissing = sum([cashMissing, expected]);
       else cashInTransit = sum([cashInTransit, expected]);
       record(stage, due ? (stage === "cod" ? "MISSING_COD_BANK_DEPOSIT" : "MISSING_BANK_CREDIT") : "BANK_CREDIT_PENDING",
-        items, expected, 0, due ? "The transfer reference is absent from the bank credits within the covered dates." : "The transfer falls outside the available bank coverage.",
+        items, expected, 0, due ? `No bank credit references transfer ${latest.ref} within the covered dates.` : "The transfer falls outside the available bank coverage.",
         due ? "review" : "pending", { fields: ["transfer_reference", "net_amount"] });
     } else {
       const differing = checked(expected - actual);
       if (differing > 0) cashMissing = sum([cashMissing, differing]);
       else cashOverage = sum([cashOverage, -differing]);
       if (credits.length > 1) record(stage, "DUPLICATE_BANK_CREDIT", [...items, ...credits], expected, actual, "Multiple bank credits use the same payout reference and need investigation.");
-      if (expected !== actual) record(stage, stage === "cod" ? "COD_BANK_AMOUNT_MISMATCH" : "BANK_AMOUNT_MISMATCH", [...items, ...credits], expected, actual, "The bank credit total differs from the net amount for its transfer reference.");
+      if (expected !== actual) record(stage, stage === "cod" ? "COD_BANK_AMOUNT_MISMATCH" : "BANK_AMOUNT_MISMATCH", [...items, ...credits], expected, actual,
+        `Transfer ${latest.ref} shows INR ${rupees(actual)} at the bank against INR ${rupees(expected)} due.`);
       if (credits.some(row => elapsedDays(latest.date, row.date) > 1)) record(stage, "DELAYED_BANK_CREDIT", [...items, ...credits], expected, actual, "The bank credit posted more than one calendar day after the transfer date.");
       if (credits.some(row => elapsedDays(latest.date, row.date) < 0)) record(stage, "BANK_CREDIT_BEFORE_TRANSFER", [...items, ...credits], expected, actual, "The bank credit predates the latest item in the transfer batch.");
       if (expected === actual && credits.length === 1) record(stage, "BANK_TRANSFER_MATCH", [...items, ...credits], expected, actual,
