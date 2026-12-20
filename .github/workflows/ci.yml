@@ -8,6 +8,16 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
 
     steps:
       - uses: actions/checkout@v4
@@ -40,13 +50,32 @@ jobs:
       - name: Security audit
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Initialize MongoDB replica set
+        run: |
+          docker run --detach --name reconx-mongo -p 27017:27017 mongo:7 mongod --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do
+            if docker exec reconx-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep -q 1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec reconx-mongo mongosh --quiet --eval 'rs.initiate()'
+          for i in $(seq 1 30); do
+            if docker exec reconx-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MongoDB replica set did not become writable."
+          exit 1
+
       - name: Run integration tests
         env:
           NODE_ENV: test
           API_PORT: 8000
           WEB_URL: http://localhost:3000
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          REDIS_URL: ${{ secrets.REDIS_URL }}
+          MONGODB_URI: mongodb://localhost:27017/reconx?replicaSet=rs0&directConnection=true
+          REDIS_URL: redis://localhost:6379
           JWT_SECRET: reconx-ci-access-secret-change-this-value
           JWT_REFRESH_SECRET: reconx-ci-refresh-secret-change-this-value
           WEBHOOK_RAZORPAY_SECRET: reconx-ci-razorpay-secret
@@ -57,11 +86,6 @@ jobs:
           ANALYST_EMAIL: analyst@reconx.local
           ANALYST_PASSWORD: reconx-ci-analyst-password
         run: |
-          if [ -z "$MONGODB_URI" ] || [ -z "$REDIS_URL" ]; then
-            echo "Skipping integration tests. Configure MONGODB_URI and REDIS_URL repository secrets."
-            exit 0
-          fi
-
           npm run start:api > /tmp/reconx-api.log 2>&1 &
           npm run start:worker > /tmp/reconx-worker.log 2>&1 &
 
