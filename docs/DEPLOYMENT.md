@@ -10,7 +10,7 @@ For GitHub Actions, add repository secrets named MONGODB_URI and REDIS_URL. Use 
 
 ## Render
 
-Create a Blueprint against render.yaml. It provisions separate native Node.js API and background worker services. Enter WEB_URL as the HTTPS production frontend origin, along with MONGODB_URI, REDIS_URL and initial account credentials. Use strong passwords. The API creates missing bootstrap accounts. Changing a bootstrap variable alone does not rotate an existing user's password.
+Create a Blueprint against render.yaml. It provisions one free Node.js web service that runs the API and worker together under a process supervisor. Enter WEB_URL as the HTTPS production frontend origin, along with MONGODB_URI, REDIS_URL and initial account credentials. Use strong passwords. The API creates missing bootstrap accounts. Changing a bootstrap variable alone does not rotate an existing user's password. Render free web services sleep when idle, so queued work may wait until the service wakes; use a paid always-on service for reliable processing.
 
 Render generates separate JWT and webhook signing secrets. Configure the sandbox sender with the corresponding gateway secret. Set WEBHOOK_MAX_AGE_DAYS=0 for a time-boxed test of the historical fixture on an isolated environment. Use an appropriate age limit for newly generated sandbox traffic. The API accepts the challenge emitter envelope at /webhooks/payments and /api/v1/webhooks/{provider}. [Render Blueprint specification](https://render.com/docs/blueprint-spec)
 

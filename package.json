@@ -23,6 +23,7 @@
     "dev:web": "npm run dev -w @reconx/web",
     "start:api": "node dist/apps/api/src/main.js",
     "start:worker": "node dist/apps/worker/src/main.js",
+    "start:render": "node dist/scripts/start-render.js",
     "export:challenge": "tsx scripts/export-challenge.ts",
     "seed": "tsx scripts/seed.ts"
   },

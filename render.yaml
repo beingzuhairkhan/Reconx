@@ -2,9 +2,9 @@ services:
   - type: web
     name: reconx-api
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build
-    startCommand: npm run start:api
+    startCommand: npm run start:render
     healthCheckPath: /health/ready
     envVars:
       - fromGroup: reconx-runtime
@@ -22,29 +22,6 @@ services:
         sync: false
       - key: ANALYST_PASSWORD
         sync: false
-  - type: worker
-    name: reconx-worker
-    runtime: node
-    plan: starter
-    buildCommand: npm ci && npm run build
-    startCommand: npm run start:worker
-    envVars:
-      - fromGroup: reconx-runtime
-      - key: WEB_URL
-        fromService:
-          type: web
-          name: reconx-api
-          envVarKey: WEB_URL
-      - key: MONGODB_URI
-        fromService:
-          type: web
-          name: reconx-api
-          envVarKey: MONGODB_URI
-      - key: REDIS_URL
-        fromService:
-          type: web
-          name: reconx-api
-          envVarKey: REDIS_URL
 envVarGroups:
   - name: reconx-runtime
     envVars:
