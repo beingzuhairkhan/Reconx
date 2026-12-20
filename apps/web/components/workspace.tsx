@@ -146,11 +146,12 @@ function Reconciliation({ dates }: { dates: Dates }) {
   const [selected, setSelected] = useState("");
   const [tab, setTab] = useState("all");
   const [historyPage, setHistoryPage] = useState(1);
-  const runs = useQuery({ queryKey: ["runs", historyPage, dates], queryFn: () =>
-    api<PageData>("reconciliation/runs?" + queryString({ limit: 8, page: historyPage })), refetchInterval: 4000 });
+  const [historyCursors, setHistoryCursors] = useState<Array<string | undefined>>([undefined]);
+  const runs = useQuery({ queryKey: ["runs", historyPage, historyCursors[historyPage - 1], dates], queryFn: () =>
+    api<PageData>("reconciliation/runs?" + queryString({ ...dates, limit: 8, cursor: historyCursors[historyPage - 1] })), refetchInterval: 4000 });
   const execute = useMutation({
     mutationFn: (asOf?: string) => api<Row>("reconciliation/runs", { method: "POST", body: JSON.stringify(asOf ? { asOf } : {}) }),
-    onSuccess: row => { setSelected(row._id); void client.invalidateQueries(); toast.success("Reconciliation queued"); },
+    onSuccess: row => { setSelected(row._id); setHistoryPage(1); setHistoryCursors([undefined]); void client.invalidateQueries(); toast.success("Reconciliation queued"); },
     onError: error => toast.error(error.message),
   });
   const selectedRun = useQuery({ queryKey: ["run", selected], queryFn: () => api<Row>("reconciliation/runs/" + selected),
@@ -180,7 +181,13 @@ function Reconciliation({ dates }: { dates: Dates }) {
               <div><strong>{day(row.createdAt)}</strong><small className="mono">{row._id.slice(0, 12)}</small></div>
               <Status value={row.status} /><ChevronRight size={16} /></button>)}</div>
             <div className="table-footer"><Button disabled={historyPage === 1} onClick={() => setHistoryPage(historyPage - 1)}>Previous</Button>
-              <Button disabled={historyPage * 8 >= runs.data.total} onClick={() => setHistoryPage(historyPage + 1)}>Next</Button></div></> :
+              <span>Page {historyPage}</span>
+              <Button disabled={!runs.data.nextCursor} onClick={() => {
+                if (!runs.data?.nextCursor) return;
+                const nextPage = historyPage + 1;
+                setHistoryCursors(previous => [...previous.slice(0, nextPage - 1), runs.data!.nextCursor]);
+                setHistoryPage(nextPage);
+              }}>Next</Button></div></> :
             <Empty text="No reconciliation runs in this date range." />}
       </section>
       <section className="panel"><div className="panel-head"><div><h2>Run summary</h2><p>{current ? day(current.createdAt) : "No run selected"}</p></div><Status value={current?.status} /></div>

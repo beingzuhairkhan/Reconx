@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, Filter, Inbox, Search } from "lucide-react";
-import { FormEvent, ReactNode, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, day, money, number, title } from "../lib/client";
 import { Button, button, Modal, ModalClose } from "./ui";
@@ -17,7 +17,7 @@ export type Row = {
   sourceIds?: string[]; line?: number; raw?: Record<string, string>; fields?: string[];
   fee?: number; tax?: number; courier?: string; collected?: number; entity?: string; evidenceStatus?: string; financialImpact?: number;
 };
-export type PageData = { items: Row[]; total: number; page: number; limit: number };
+export type PageData = { items: Row[]; nextCursor?: string; limit: number };
 export type Dates = { from?: string; to?: string };
 
 export function Status({ value }: { value?: string }) {
@@ -156,9 +156,19 @@ export function RecordTable({ endpoint, mode, dates, initialSearch = "", filters
   endpoint: string; mode: string; dates: Dates; initialSearch?: string; filters?: boolean; presetCertainty?: string;
 }) {
   const [page, setPage] = useState(1);
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const [fields, setFields] = useState<Record<string, string>>({ ...(initialSearch && { q: initialSearch }) });
   const [advanced, setAdvanced] = useState(false);
-  const query = queryString({ ...dates, certainty: presetCertainty, ...fields, page });
+  const filterKey = queryString({ ...dates, certainty: presetCertainty, ...fields });
+  const [cursorContext, setCursorContext] = useState(filterKey);
+  useEffect(() => {
+    setPage(1);
+    setCursors([undefined]);
+    setCursorContext(filterKey);
+  }, [filterKey]);
+  const activePage = cursorContext === filterKey ? page : 1;
+  const cursor = cursors[activePage - 1];
+  const query = queryString({ ...dates, certainty: presetCertainty, ...fields, cursor });
   const list = useQuery({ queryKey: [endpoint, query], queryFn: () => api<PageData>(endpoint + "?" + query),
     refetchInterval: ["imports", "webhook-events"].includes(mode) ? 4000 : undefined });
   const cols = columns(mode);
@@ -166,6 +176,7 @@ export function RecordTable({ endpoint, mode, dates, initialSearch = "", filters
     event.preventDefault();
     setFields(Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>);
     setPage(1);
+    setCursors([undefined]);
   };
   return <section className="panel record-panel">
     {filters && <form className="table-filters" onSubmit={apply}>
@@ -194,10 +205,15 @@ export function RecordTable({ endpoint, mode, dates, initialSearch = "", filters
       <div className="table-scroll"><table><thead><tr>{cols.map(column => <th key={column.header}>{column.header}</th>)}</tr></thead><tbody>
         {list.data.items.map(row => <tr key={row._id}>{cols.map(column => <td key={column.header}>{column.cell(row)}</td>)}</tr>)}
       </tbody></table></div>}
-    {list.data && <div className="table-footer"><span>{number(list.data.total)} records</span>
-      <div><Button aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={16} /></Button>
-        <span>Page {page} of {Math.max(1, Math.ceil(list.data.total / list.data.limit))}</span>
-        <Button aria-label="Next page" disabled={page * list.data.limit >= list.data.total} onClick={() => setPage(page + 1)}><ChevronRight size={16} /></Button></div></div>}
+    {list.data && <div className="table-footer"><span>Showing {number(list.data.items.length)} records</span>
+      <div><Button aria-label="Previous page" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)}><ChevronLeft size={16} /></Button>
+        <span>Page {activePage}</span>
+        <Button aria-label="Next page" disabled={!list.data.nextCursor} onClick={() => {
+          if (!list.data?.nextCursor) return;
+          const nextPage = activePage + 1;
+          setCursors(previous => [...previous.slice(0, nextPage - 1), list.data!.nextCursor]);
+          setPage(nextPage);
+        }}><ChevronRight size={16} /></Button></div></div>}
   </section>;
 }
 

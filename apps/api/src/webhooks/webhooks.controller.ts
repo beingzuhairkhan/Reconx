@@ -4,7 +4,7 @@ import { Throttle } from "@nestjs/throttler";
 import { Request } from "express";
 import { principal } from "../auth/auth.service";
 import { collections } from "../database/database.service";
-import { dated, filterSchema, validated } from "../reconciliation/queries.service";
+import { createCursor, cursorCondition, decodeCursor, dated, filterSchema, validated } from "../reconciliation/queries.service";
 import { acceptWebhook } from "./webhooks.service";
 
 @ApiTags("Webhooks")
@@ -27,15 +27,18 @@ export class WebhooksController {
     const m = await collections();
     const base = { ...dated(f, "createdAt"), ...(f.gateway && { gateway: f.gateway }), ...(f.orderId && { orderId: f.orderId }),
       ...(f.paymentId && { paymentId: f.paymentId }), ...(f.q && { $or: [{ eventId: f.q }, { orderId: f.q }, { paymentId: f.q }] }) };
-    const pipeline = [{ $match: base }, { $lookup: { from: "jobs", localField: "_id", foreignField: "_id", as: "job" } },
+    const direction = f.sort === "oldest" ? 1 : -1;
+    const position = f.cursor ? decodeCursor(f.cursor, "createdAt", direction) : undefined;
+    const match = position ? { $and: [base, cursorCondition("createdAt", direction, position)] } : base;
+    const pipeline = [{ $match: match }, { $lookup: { from: "jobs", localField: "_id", foreignField: "_id", as: "job" } },
       { $set: { status: { $first: "$job.status" }, attempts: { $first: "$job.attempts" }, result: { $first: "$job.result" } } },
       ...(f.status ? [{ $match: { status: f.status } }] : []), { $project: { raw: 0, hash: 0, headers: 0, job: 0 } }];
-    const [items, totals] = await Promise.all([
-      m.webhooks.aggregate([...pipeline, { $sort: { createdAt: f.sort === "oldest" ? 1 : -1, _id: -1 } },
-        { $skip: (f.page - 1) * f.limit }, { $limit: f.limit }]).toArray(),
-      m.webhooks.aggregate([...pipeline, { $count: "total" }]).toArray(),
-    ]);
-    return { items, total: totals[0]?.total ?? 0, page: f.page, limit: f.limit };
+    const rows = await m.webhooks.aggregate([...pipeline, { $sort: { createdAt: direction, _id: -1 } }, { $limit: f.limit + 1 }]).toArray();
+    const hasMore = rows.length > f.limit;
+    const items = rows.slice(0, f.limit);
+    const last = items[items.length - 1];
+    if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
+    return { items, nextCursor: hasMore ? createCursor(last!, "createdAt", direction) : undefined, limit: f.limit };
   }
 
   @Get("events/:id") @ApiCookieAuth("rx_access")

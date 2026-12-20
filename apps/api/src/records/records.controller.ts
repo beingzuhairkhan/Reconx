@@ -6,7 +6,7 @@ import { digest } from "../../../../packages/shared/src/source";
 import { principal } from "../auth/auth.service";
 import { collections } from "../database/database.service";
 import { listWork, mutation } from "../controller.helpers";
-import { canonical, filterSchema, matching, paging, transactionDetail, validated, visibleEvidence } from "../reconciliation/queries.service";
+import { canonical, createCursor, cursorCondition, decodeCursor, filterSchema, matching, paging, transactionDetail, validated, visibleEvidence } from "../reconciliation/queries.service";
 import { schedule } from "../queues/queue.service";
 
 const idField = z.string().min(1).max(250);
@@ -32,13 +32,19 @@ export class RecordsController {
     if (kind !== "payment" && kind !== "refund") {
       return paging(m.evidence, { $and: [visible, { ...filters, kind }] }, f, "date", "amount", { raw: 0 });
     }
-    const sort = f.sort === "amount" ? { amount: -1, _id: -1 } : { date: f.sort === "oldest" ? 1 : -1, _id: -1 };
+    const field = f.sort === "amount" ? "amount" : "date";
+    const direction = field === "date" && f.sort === "oldest" ? 1 : -1;
+    const position = f.cursor ? decodeCursor(f.cursor, field, direction) : undefined;
+    const cursorMatch = position ? [{ $match: cursorCondition(field, direction, position) }] : [];
     const [page] = await m.evidence.aggregate([
       { $match: { ...visible, kind } }, { $project: { raw: 0 } }, ...canonical, { $match: filters },
-      { $facet: { items: [{ $sort: sort }, { $skip: (f.page - 1) * f.limit }, { $limit: f.limit }, { $unset: ["rank", "sequence"] }],
-        totals: [{ $count: "total" }] } },
+      ...cursorMatch, { $sort: { [field]: direction, _id: -1 } }, { $limit: f.limit + 1 }, { $unset: ["rank", "sequence"] },
     ], { allowDiskUse: true }).toArray();
-    return { items: page.items, total: page.totals[0]?.total ?? 0, page: f.page, limit: f.limit };
+    const hasMore = page.length > f.limit;
+    const items = page.slice(0, f.limit);
+    const last = items[items.length - 1];
+    if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
+    return { items, nextCursor: hasMore ? createCursor(last!, field, direction) : undefined, limit: f.limit };
   }
 
   @Get(["payments/:id", "transactions/:id"])

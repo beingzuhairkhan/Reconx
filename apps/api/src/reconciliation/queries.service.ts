@@ -3,11 +3,13 @@ import { mongo } from "mongoose";
 import { z } from "zod";
 import { checked, sum } from "../../../../packages/shared/src/money";
 import { collections, StoredEvidence } from "../database/database.service";
+import { cursorCondition, createCursor, decodeCursor } from "./cursors";
+export { cursorCondition, createCursor, decodeCursor } from "./cursors";
 
 const day = z.iso.date();
 export const range = z.object({ from: day.optional(), to: day.optional() });
 export const filterSchema = range.extend({
-  page: z.coerce.number().int().min(1).max(10000).default(1),
+  cursor: z.string().max(1024).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   sort: z.enum(["newest", "oldest", "amount"]).default("newest"),
   gateway: z.enum(["razorpay", "cashfree"]).optional(),
@@ -40,11 +42,16 @@ export function dated(f: { from?: string; to?: string }, field = "date") {
 
 export async function paging<T extends mongo.Document>(collection: mongo.Collection<T>, criteria: mongo.Filter<T>,
   f: Filters, dateField: string, amountField?: string, projection?: mongo.Document) {
-  const sort: mongo.Sort = f.sort === "amount" && amountField ? { [amountField]: -1, _id: -1 } :
-    { [dateField]: f.sort === "oldest" ? 1 : -1, _id: -1 };
-  const cursor = collection.find(criteria, { projection }).sort(sort).skip((f.page - 1) * f.limit).limit(f.limit);
-  const [items, total] = await Promise.all([cursor.toArray(), collection.countDocuments(criteria)]);
-  return { items, total, page: f.page, limit: f.limit };
+  const field = f.sort === "amount" && amountField ? amountField : dateField;
+  const direction = f.sort === "oldest" ? 1 : -1;
+  const position = f.cursor ? decodeCursor(f.cursor, field, direction) : undefined;
+  const filter = position ? { $and: [criteria, cursorCondition<T>(field, direction, position)] } as mongo.Filter<T> : criteria;
+  const rows = await collection.find(filter, { projection }).sort({ [field]: direction, _id: -1 }).limit(f.limit + 1).toArray();
+  const hasMore = rows.length > f.limit;
+  const items = rows.slice(0, f.limit);
+  const last = items[items.length - 1];
+  if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
+  return { items, nextCursor: hasMore ? createCursor(last!, field, direction) : undefined, limit: f.limit };
 }
 
 export function matching(f: Filters, amount: string) {
