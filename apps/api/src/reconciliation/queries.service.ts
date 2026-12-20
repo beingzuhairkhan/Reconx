@@ -14,6 +14,7 @@ export const filterSchema = range.extend({
   sort: z.enum(["newest", "oldest", "amount"]).default("newest"),
   gateway: z.enum(["razorpay", "cashfree"]).optional(),
   status: z.string().min(1).max(40).optional(),
+  severity: z.enum(["high", "medium", "info"]).optional(),
   code: z.string().min(1).max(100).optional(),
   certainty: z.enum(["exact", "review", "pending"]).optional(),
   stage: z.enum(["orders", "settlements", "bank", "cod", "refunds", "chargebacks"]).optional(),

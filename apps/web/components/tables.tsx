@@ -98,7 +98,8 @@ function columns(mode: string): Column[] {
   if (mode === "exceptions" || mode === "matches") return [
     { header: "Finding", cell: row => <><strong>{title(row.code ?? "")}</strong><small>{row.explanation}</small></> },
     { header: "Reference", cell: row => row.sourceIds?.[0] ? detailLink(row, row.orderId ?? row.paymentId ?? row.settlementId ?? "Source evidence", row.sourceIds[0]) : "—" },
-    { header: "Difference", cell: row => money(row.difference ?? 0, row.currency) }, dateColumn, statusColumn,
+    { header: "Difference", cell: row => money(row.difference ?? 0, row.currency) }, dateColumn,
+    ...(mode === "exceptions" ? [{ header: "Severity", cell: (row: Row) => <Status value={row.severity} /> }] : []), statusColumn,
     ...(mode === "exceptions" ? [{ header: "Investigation", cell: (row: Row) => <Investigation row={row} /> }] : []),
   ];
   if (mode === "audit-logs") return [
@@ -185,7 +186,10 @@ export function RecordTable({ endpoint, mode, dates, initialSearch = "", filters
           <input name="q" aria-label="Exact reference" placeholder="Search exact reference" defaultValue={initialSearch} /></label>}
         {!dateOnly.includes(mode) && <>
           {!["cod-remittances", "bank-statements"].includes(mode) && <select aria-label="Filter by gateway" name="gateway"><option value="">All gateways</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option></select>}
-          {mode === "exceptions" && <select name="status" aria-label="Investigation status"><option value="">All statuses</option>{["OPEN", "INVESTIGATING", "RESOLVED", "IGNORED"].map(item => <option key={item} value={item}>{title(item)}</option>)}</select>}
+          {mode === "exceptions" && <>
+            <select name="severity" aria-label="Filter by severity"><option value="">All severities</option>{["high", "medium", "info"].map(item => <option key={item} value={item}>{title(item)}</option>)}</select>
+            <select name="status" aria-label="Investigation status"><option value="">All statuses</option>{["OPEN", "INVESTIGATING", "RESOLVED", "IGNORED"].map(item => <option key={item} value={item}>{title(item)}</option>)}</select>
+          </>}
           <Button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}><Filter size={15} /> More filters</Button>
         </>}
         <Button type="submit" variant="primary">Apply filters</Button>

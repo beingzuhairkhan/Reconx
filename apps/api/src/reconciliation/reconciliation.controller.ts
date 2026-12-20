@@ -48,6 +48,7 @@ export class ReconciliationController {
     const f = validated(filterSchema, input);
     const { status, ...criteria } = matching(f, "exposure");
     return paging(m.exceptions, { ...criteria, ...(status && { status: validated(statusSchema.shape.status, status) }),
+      ...(f.severity && { severity: f.severity }),
       ...(f.q && { $or: [{ _id: f.q }, { orderId: f.q }, { paymentId: f.q }, { settlementId: f.q }] }) }, f, "date", "exposure");
   }
 

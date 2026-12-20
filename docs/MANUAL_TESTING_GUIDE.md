@@ -96,7 +96,7 @@ Where present, use the **Export CSV** button to download that screen's records.
 
 ## 9. Exceptions and investigation
 
-1. Click **Exceptions**. Search by an order/payment reference, or use **More filters** to filter by status, gateway, stage, exception type, settlement, or amount. Click **Apply filters**.
+1. Click **Exceptions**. Search by an order/payment reference, or use **More filters** to filter by severity, investigation status, gateway, stage, exception type, settlement, or amount. Click **Apply filters**. Severity is shown in the results table so high-impact findings are easy to spot.
 2. Click **Investigate** on a finding. Review its explanation, expected and actual amounts, difference, severity, exposure, and source evidence link.
 3. Set **Status** to **Investigating**, enter a note such as `Manual QA: checking payout evidence`, and click **Save investigation**.
 4. Expected: an **Investigation updated** confirmation appears and the finding shows the new status/note when reopened. **Resolved** and **Ignored** require a note.
