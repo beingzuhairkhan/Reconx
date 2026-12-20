@@ -6,7 +6,7 @@ import { digest } from "../../../../packages/shared/src/source";
 import { principal } from "../auth/auth.service";
 import { collections } from "../database/database.service";
 import { listWork, mutation } from "../controller.helpers";
-import { canonical, createCursor, cursorCondition, decodeCursor, filterSchema, matching, paging, transactionDetail, validated, visibleEvidence } from "../reconciliation/queries.service";
+import { canonical, cursorCondition, cursorPage, decodeCursor, filterSchema, matching, paging, transactionDetail, validated, visibleEvidence } from "../reconciliation/queries.service";
 import { schedule } from "../queues/queue.service";
 
 const idField = z.string().min(1).max(250);
@@ -36,15 +36,11 @@ export class RecordsController {
     const direction = field === "date" && f.sort === "oldest" ? 1 : -1;
     const position = f.cursor ? decodeCursor(f.cursor, field, direction) : undefined;
     const cursorMatch = position ? [{ $match: cursorCondition(field, direction, position) }] : [];
-    const [page] = await m.evidence.aggregate([
+    const rows = await m.evidence.aggregate([
       { $match: { ...visible, kind } }, { $project: { raw: 0 } }, ...canonical, { $match: filters },
       ...cursorMatch, { $sort: { [field]: direction, _id: -1 } }, { $limit: f.limit + 1 }, { $unset: ["rank", "sequence"] },
     ], { allowDiskUse: true }).toArray();
-    const hasMore = page.length > f.limit;
-    const items = page.slice(0, f.limit);
-    const last = items[items.length - 1];
-    if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
-    return { items, nextCursor: hasMore ? createCursor(last!, field, direction) : undefined, limit: f.limit };
+    return cursorPage(rows, f.limit, field, direction);
   }
 
   @Get(["payments/:id", "transactions/:id"])

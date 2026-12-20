@@ -4,7 +4,7 @@ import { Throttle } from "@nestjs/throttler";
 import { Request } from "express";
 import { principal } from "../auth/auth.service";
 import { collections } from "../database/database.service";
-import { createCursor, cursorCondition, decodeCursor, dated, filterSchema, validated } from "../reconciliation/queries.service";
+import { cursorCondition, cursorPage, decodeCursor, dated, filterSchema, validated } from "../reconciliation/queries.service";
 import { acceptWebhook } from "./webhooks.service";
 
 @ApiTags("Webhooks")
@@ -34,11 +34,7 @@ export class WebhooksController {
       { $set: { status: { $first: "$job.status" }, attempts: { $first: "$job.attempts" }, result: { $first: "$job.result" } } },
       ...(f.status ? [{ $match: { status: f.status } }] : []), { $project: { raw: 0, hash: 0, headers: 0, job: 0 } }];
     const rows = await m.webhooks.aggregate([...pipeline, { $sort: { createdAt: direction, _id: -1 } }, { $limit: f.limit + 1 }]).toArray();
-    const hasMore = rows.length > f.limit;
-    const items = rows.slice(0, f.limit);
-    const last = items[items.length - 1];
-    if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
-    return { items, nextCursor: hasMore ? createCursor(last!, "createdAt", direction) : undefined, limit: f.limit };
+    return cursorPage(rows, f.limit, "createdAt", direction);
   }
 
   @Get("events/:id") @ApiCookieAuth("rx_access")

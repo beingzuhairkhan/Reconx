@@ -27,6 +27,14 @@ export function createCursor(item: Record<string, unknown>, field: string, direc
   return Buffer.from(JSON.stringify(payload)).toString("base64url");
 }
 
+export function cursorPage<T extends Record<string, unknown>>(rows: T[], limit: number, field: string, direction: 1 | -1) {
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  const last = items[items.length - 1];
+  if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
+  return { items, nextCursor: hasMore ? createCursor(last!, field, direction) : undefined, limit };
+}
+
 export function decodeCursor(token: string, field: string, direction: 1 | -1): CursorPosition {
   try {
     const raw = JSON.parse(Buffer.from(token, "base64url").toString("utf8")) as Partial<CursorPayload>;

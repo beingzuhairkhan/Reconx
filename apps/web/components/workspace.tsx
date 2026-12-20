@@ -147,6 +147,10 @@ function Reconciliation({ dates }: { dates: Dates }) {
   const [tab, setTab] = useState("all");
   const [historyPage, setHistoryPage] = useState(1);
   const [historyCursors, setHistoryCursors] = useState<Array<string | undefined>>([undefined]);
+  useEffect(() => {
+    setHistoryPage(1);
+    setHistoryCursors([undefined]);
+  }, [dates.from, dates.to]);
   const runs = useQuery({ queryKey: ["runs", historyPage, historyCursors[historyPage - 1], dates], queryFn: () =>
     api<PageData>("reconciliation/runs?" + queryString({ ...dates, limit: 8, cursor: historyCursors[historyPage - 1] })), refetchInterval: 4000 });
   const execute = useMutation({

@@ -3,8 +3,8 @@ import { mongo } from "mongoose";
 import { z } from "zod";
 import { checked, sum } from "../../../../packages/shared/src/money";
 import { collections, StoredEvidence } from "../database/database.service";
-import { cursorCondition, createCursor, decodeCursor } from "./cursors";
-export { cursorCondition, createCursor, decodeCursor } from "./cursors";
+import { cursorCondition, cursorPage, decodeCursor } from "./cursors";
+export { cursorCondition, cursorPage, createCursor, decodeCursor } from "./cursors";
 
 const day = z.iso.date();
 export const range = z.object({ from: day.optional(), to: day.optional() });
@@ -47,11 +47,7 @@ export async function paging<T extends mongo.Document>(collection: mongo.Collect
   const position = f.cursor ? decodeCursor(f.cursor, field, direction) : undefined;
   const filter = position ? { $and: [criteria, cursorCondition<T>(field, direction, position)] } as mongo.Filter<T> : criteria;
   const rows = await collection.find(filter, { projection }).sort({ [field]: direction, _id: -1 }).limit(f.limit + 1).toArray();
-  const hasMore = rows.length > f.limit;
-  const items = rows.slice(0, f.limit);
-  const last = items[items.length - 1];
-  if (hasMore && !last) throw new Error("Cannot create pagination cursor for an empty page");
-  return { items, nextCursor: hasMore ? createCursor(last!, field, direction) : undefined, limit: f.limit };
+  return cursorPage(rows, f.limit, field, direction);
 }
 
 export function matching(f: Filters, amount: string) {
