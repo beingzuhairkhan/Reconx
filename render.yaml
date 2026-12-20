@@ -27,6 +27,10 @@ envVarGroups:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: API_PORT
+        value: "8000"
+      - key: WEBHOOK_MAX_AGE_DAYS
+        value: "7"
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
@@ -35,5 +39,21 @@ envVarGroups:
         generateValue: true
       - key: WEBHOOK_CASHFREE_SECRET
         generateValue: true
-      - key: WEBHOOK_MAX_AGE_DAYS
-        value: "7"
+      - key: SLACK_WEBHOOK_URL
+        value: ""
+      - key: LOG_LEVEL
+        value: info
+      - key: JOB_CONCURRENCY
+        value: "4"
+      - key: QUEUE_LIMIT
+        value: "10000"
+      - key: JOB_TIMEOUT_MS
+        value: "300000"
+      - key: IMPORT_BATCH_SIZE
+        value: "1000"
+      - key: IMPORT_MAX_BYTES
+        value: "25000000"
+      - key: RECONCILIATION_MAX_ROWS
+        value: "150000"
+      - key: RECONCILE_IDLE_SECONDS
+        value: "15"
