@@ -82,6 +82,42 @@ flowchart LR
 
 ![Ledger view for posted financial journals](screenShots/ledger.png)
 
+### Transactions
+
+![Transaction records and linked payment evidence](screenShots/Transaction.png)
+
+### Bank statements
+
+![Imported bank statement records](screenShots/bankStatement.png)
+
+### Gateway settlements
+
+![Gateway settlement records and status](screenShots/settlement.png)
+
+### COD remittances
+
+![Courier cash on delivery remittance records](screenShots/COD.png)
+
+### Refunds
+
+![Refund records and their processing status](screenShots/refund.png)
+
+### Chargebacks
+
+![Chargeback records and status](screenShots/chargeBack.png)
+
+### Reports
+
+![Report generation and downloadable files](screenShots/report.png)
+
+### Audit log
+
+![Audit log of workspace actions](screenShots/auditLog.png)
+
+### Slack notification
+
+![Slack reconciliation notification](screenShots/slackNotification.png)
+
 ## Run locally
 
 Use Node.js 24 and npm. You also need a MongoDB replica-set database and Redis. Python is optional unless you want to run the supplied webhook emitter.
