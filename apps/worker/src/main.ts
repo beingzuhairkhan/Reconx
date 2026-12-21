@@ -17,6 +17,7 @@ async function main() {
   const terminal = async (item: Work, status: "PROCESSED" | "DEAD_LETTER", result?: unknown, error?: string) =>
     release(m, item, { status, result, error, ...(status === "PROCESSED" && { progress: 100 }) });
 
+  let redisWarningLogged = false;
   const workers = jobs.map(name => {
     const worker = new Worker<{ id: string }>(name, async (job: Job<{ id: string }>) => {
       const item = await m.work.findOne({ _id: job.data.id });
@@ -71,13 +72,21 @@ async function main() {
       }
     }, { connection: redisOptions(true), concurrency: name === "reconciliation" ? 1 : config.JOB_CONCURRENCY,
       maxStalledCount: 2, metrics: { maxDataPoints: 1440 } });
-    worker.on("error", () => log.warn({ queue: name }, "Worker connection or processing error"));
+    worker.on("ready", () => { redisWarningLogged = false; });
+    worker.on("error", error => {
+      if (redisWarningLogged) return;
+      redisWarningLogged = true;
+      log.warn({ queue: name, reason: error.message }, "Redis unavailable; reconnect attempts are bounded");
+    });
     return worker;
   });
 
   let scanning: Promise<void> | undefined;
   let nextReconciliationCheck = 0;
+  let recoverAfter = 0;
+  let recoveryWarningLogged = false;
   const recover = () => {
+    if (Date.now() < recoverAfter) return;
     scanning ??= (async () => {
       for (const name of jobs) {
         const items = await m.work.find({ queue: name, status: { $in: ["RECEIVED", "QUEUED", "FAILED", "PROCESSING"] },
@@ -86,7 +95,13 @@ async function main() {
           const job = await queue(name).getJob(item._id);
           if (!job) {
             if ((item.attempts ?? 0) >= 5) await terminal(item, "DEAD_LETTER", undefined, item.error ?? "Retry budget exhausted");
-            else await dispatch(item);
+            else {
+              const dispatched = await dispatch(item);
+              if (!dispatched) {
+                recoverAfter = Date.now() + 30_000;
+                return;
+              }
+            }
           } else if (await job.getState() === "failed") {
             await terminal(item, "DEAD_LETTER", undefined, job.failedReason);
           }
@@ -97,7 +112,13 @@ async function main() {
         nextReconciliationCheck = Date.now() + 3000;
         await reconcileAfterWebhooks();
       }
-    })().catch(() => log.warn("Durable queue sweep will retry")).finally(() => { scanning = undefined; });
+      recoveryWarningLogged = false;
+    })().catch(error => {
+      recoverAfter = Date.now() + 30_000;
+      if (recoveryWarningLogged) return;
+      recoveryWarningLogged = true;
+      log.warn({ reason: error instanceof Error ? error.message : "Queue recovery failed" }, "Queue recovery paused");
+    }).finally(() => { scanning = undefined; });
   };
   await Promise.all(workers.map(worker => worker.waitUntilReady()));
   const heartbeat = async () => {

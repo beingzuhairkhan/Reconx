@@ -6,14 +6,48 @@ import { collections, duplicate, log, QueueName, transaction, Work } from "../da
 import { mongo } from "mongoose";
 
 const queues = new Map<QueueName, Queue<{ id: string }>>();
+export type RedisHealth = "connected" | "degraded" | "disconnected";
+let redisHealth: RedisHealth = "disconnected";
+let redisWarningLogged = false;
+
+function warnRedisOnce(reason: string) {
+  if (redisWarningLogged) return;
+  redisWarningLogged = true;
+  log.warn({ reason }, "Redis unavailable; durable jobs remain in MongoDB");
+}
 
 export function queue(name: QueueName) {
   if (!queues.has(name)) {
+    redisHealth = "degraded";
+    let connectionEnded = false;
     const instance = new Queue<{ id: string }>(name, { connection: redisOptions() });
-    instance.on("error", error => log.warn({ queue: name, message: error.message }, "Queue unavailable"));
+    instance.on("error", error => {
+      redisHealth = connectionEnded ? "disconnected" : "degraded";
+      warnRedisOnce(error.message);
+    });
+    void instance.client.then(client => {
+      client.on("ready", () => {
+        connectionEnded = false;
+        redisHealth = "connected";
+        redisWarningLogged = false;
+      });
+      client.on("close", () => { redisHealth = client.status === "end" ? "disconnected" : "degraded"; });
+      client.on("end", () => {
+        connectionEnded = true;
+        redisHealth = "disconnected";
+      });
+    }).catch(error => {
+      connectionEnded = true;
+      redisHealth = "disconnected";
+      warnRedisOnce(error instanceof Error ? error.message : "Connection failed");
+    });
     queues.set(name, instance);
   }
   return queues.get(name)!;
+}
+
+export function redisStatus(): RedisHealth {
+  return redisHealth;
 }
 
 export async function schedule(name: QueueName, actor: string, input: Work["input"], id = randomUUID() as string): Promise<Work> {
@@ -54,14 +88,25 @@ export async function release(m: Awaited<ReturnType<typeof collections>>, item: 
 
 export async function dispatch(item: Work) {
   const { work } = await collections();
-  await queue(item.queue).add("process", { id: item._id }, {
-    jobId: item._id, attempts: 5, backoff: { type: "exponential", delay: 2000 },
-    removeOnComplete: { age: 86_400, count: 10_000 }, removeOnFail: { age: 604_800, count: 10_000 },
-  });
+  try {
+    await queue(item.queue).add("process", { id: item._id }, {
+      jobId: item._id, attempts: 5, backoff: { type: "exponential", delay: 2000 },
+      removeOnComplete: { age: 86_400, count: 10_000 }, removeOnFail: { age: 604_800, count: 10_000 },
+    });
+  } catch (error) {
+    warnRedisOnce(error instanceof Error ? error.message : "Queue dispatch failed");
+    await work.updateOne({ _id: item._id }, { $set: { dispatchAfter: new Date(Date.now() + 30_000) } });
+    return false;
+  }
   await work.updateOne({ _id: item._id, status: "RECEIVED" }, { $set: { status: "QUEUED", updatedAt: new Date() } });
+  return true;
 }
 
 export async function closeQueues() {
-  await Promise.all([...queues.values()].map(instance => instance.close()));
+  const instances = [...queues.values()];
+  await Promise.all(instances.map(async instance => {
+    try { await instance.close(); }
+    catch (error) { warnRedisOnce(error instanceof Error ? error.message : "Redis disconnect failed"); }
+  }));
   queues.clear();
 }

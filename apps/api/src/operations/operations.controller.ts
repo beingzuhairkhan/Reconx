@@ -1,29 +1,33 @@
-import { Controller, Get, Req, ServiceUnavailableException } from "@nestjs/common";
+import { Controller, Get, Req } from "@nestjs/common";
 import { ApiCookieAuth, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
 import { Request } from "express";
 import { config } from "../../../../packages/config/src/env";
 import { principal } from "../auth/auth.service";
 import { collections, jobs } from "../database/database.service";
-import { queue } from "../queues/queue.service";
+import { queue, redisStatus } from "../queues/queue.service";
 
 @ApiTags("Health and operations")
 @Controller()
 export class OperationsController {
   @Get("health") @SkipThrottle()
-  live() { return { status: "ok" }; }
+  live() {
+    queue("webhook-processing");
+    return { status: "up", redis: redisStatus() };
+  }
 
   @Get("health/ready") @SkipThrottle()
   async ready() {
+    queue("webhook-processing");
+    let database: "connected" | "degraded" = "connected";
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const { db } = await collections();
-      const timeout = AbortSignal.timeout(3000);
-      await Promise.race([
-        Promise.all([db.command({ ping: 1 }), queue("webhook-processing").getJobCounts("waiting")]),
-        new Promise<never>((_, reject) => timeout.addEventListener("abort", () => reject(timeout.reason), { once: true })),
-      ]);
-      return { status: "ready" };
-    } catch { throw new ServiceUnavailableException("Dependency unavailable"); }
+      await Promise.race([db.command({ ping: 1 }), new Promise<never>((_, reject) =>
+        timer = setTimeout(() => reject(new Error("Database health check timed out")), 3000))]);
+    } catch { database = "degraded"; }
+    finally { if (timer) clearTimeout(timer); }
+    return { status: "up", database, redis: redisStatus() };
   }
 
   @Get("operations/queues") @ApiCookieAuth("rx_access")

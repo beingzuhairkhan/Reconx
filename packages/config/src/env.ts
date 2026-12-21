@@ -36,6 +36,7 @@ export function redisOptions(worker = false) {
     host: url.hostname, port: Number(url.port || 6379), ...(url.username && { username: decodeURIComponent(url.username) }),
     password: decodeURIComponent(url.password) || undefined, db: Number(url.pathname.slice(1) || 0),
     tls: url.protocol === "rediss:" ? {} : undefined, maxRetriesPerRequest: worker ? null : 1,
-    enableOfflineQueue: worker, connectTimeout: 5000,
+    enableOfflineQueue: worker, connectTimeout: 3000,
+    retryStrategy: (attempt: number) => attempt <= 3 ? attempt * 250 : null,
   };
 }
