@@ -239,6 +239,7 @@ textarea { width: 100%; resize: vertical; }
 .login-form form { width: min(100%, 370px); display: grid; gap: 13px; }
 .login-form h2 { font-size: 29px; }
 .login-form p { color: var(--muted); margin: -6px 0 8px; }
+.login-form .startup-note { margin: -4px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 12px; line-height: 1.5; }
 .login-form .error-text { color: var(--red); }
 .login-form input { height: 43px; }
 .login-form .button { justify-content: space-between; min-height: 43px; margin-top: 6px; }
