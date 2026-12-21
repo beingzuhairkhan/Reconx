@@ -1,55 +1,148 @@
 # ReconX
 
-ReconX gives finance operations a single place to trace store orders through gateway captures, settlement allocations, courier remittances and bank movements. Each reconciliation finding identifies its source records and explains the rule that produced it.
+**Payment reconciliation workspace for finance operations.** ReconX connects store orders to gateway payments, settlement batches, courier COD remittances, refunds, chargebacks, and bank movements. It highlights missing, duplicate, late, or mismatched money and keeps the source evidence behind each finding.
+
+**Live workspace:** [reconx-neon.vercel.app](https://reconx-neon.vercel.app)
+
+**API health:** [reconx-api-bea8.onrender.com/health](https://reconx-api-bea8.onrender.com/health) · [API docs](https://reconx-api-bea8.onrender.com/docs)
+
+## The problem ReconX solves
+
+An online store can receive payments through more than one gateway, collect COD through a courier, and receive the money later in settlement batches. Fees, GST, refunds, chargebacks, duplicate charges, delayed payouts, and bank references make it hard to prove that each rupee arrived.
+
+ReconX is built for two people:
+
+- **Finance analysts** trace exceptions to source rows, understand why a rule flagged them, record investigation notes, and export the findings.
+- **Operations admins** import monthly source files, monitor background jobs, and start reconciliation runs.
+
+The main result is a run that separates matched checks, exceptions, and pending items. The cash bridge reports expected payouts, recognized bank movements, in-transit amounts, missing cash, overages, and unallocated amounts.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Analyst[Finance analyst] --> Browser[Next.js workspace]
+    Admin[Operations admin] --> Browser
+    Browser --> API[NestJS REST API]
+    CSV[Monthly CSV files] --> API
+    Emitter[Signed assessment webhook emitter] --> API
+    API --> Mongo[(MongoDB replica set)]
+    API --> Redis[(Redis and BullMQ)]
+    Mongo --> Worker[Background worker]
+    Redis <--> Worker
+    Worker --> Normalize[Validate and normalize evidence]
+    Normalize --> Engine[Reconciliation rules]
+    Engine --> Results[(Run results and exceptions)]
+    Worker --> Slack[Optional Slack notifications]
+    Results --> Browser
+```
+
+1. An admin uploads each CSV and selects its source type.
+2. The API stores the original file and queues durable work. The worker validates rows, preserves accepted evidence, and records rejected rows for download.
+3. The reconciliation engine compares orders, captures, settlements, courier remittances, refunds, chargebacks, and bank credits. It stores deterministic decisions with explanations and source links.
+4. Analysts review exceptions, inspect linked transactions, update investigation notes, and export a run's CSV report.
+5. Signed assessment webhooks are stored idempotently and processed by the worker. After the configured quiet period, the app can schedule a fresh reconciliation.
+
+## Tech stack
+
+| Area                        | Technologies                                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Frontend                    | Next.js 16, React 19, TypeScript, Tailwind CSS 4, Radix UI, TanStack Query, Recharts                             |
+| API                         | Node.js 24, NestJS 11, TypeScript, Zod validation, OpenAPI/Swagger                                               |
+| Data and jobs               | MongoDB replica set, Mongoose, GridFS, Redis, BullMQ                                                             |
+| Reconciliation              | Shared TypeScript rules engine, integer paise arithmetic, streaming CSV parser                                   |
+| Authentication and security | bcrypt, signed access tokens, rotating refresh sessions, raw-body HMAC verification, rate limits, secure cookies |
+| Reports and notifications   | Streamed CSV exports, optional Slack Incoming Webhook notifications                                              |
+| Verification                | Node test runner with `tsx`, integration and browser tests, GitHub Actions                                       |
+| Challenge emitter           | Python 3 standard library; signs the supplied assessment webhook fixture                                         |
+
+## Screenshots
+
+### Overview
+
+![ReconX overview with order, payment, match, and discrepancy summary cards](screenShots/overview.png)
+
+### Reconciliation run and summary
+
+![Reconciliation history and completed run summary](screenShots/reconciliation.png)
+
+### CSV imports and workspace settings
+
+![Settings page with CSV import history and job statuses](screenShots/setting.png)
+
+### Exception investigation
+
+![Exception list with references, differences, severity, and investigation status](screenShots/exceptions.png)
+
+### Webhook delivery monitoring
+
+![Webhook events with gateway, references, and processing status](screenShots/webhookEvents.png)
+
+### Ledger
+
+![Ledger view for posted financial journals](screenShots/ledger.png)
 
 ## Run locally
 
-Use Node.js 24 and npm. Configure MongoDB Atlas and a managed Redis service. Python is optional for replaying the supplied signed webhook fixture.
+Use Node.js 24 and npm. You also need a MongoDB replica-set database and Redis. Python is optional unless you want to run the supplied webhook emitter.
 
-1. Copy .env.example to .env. Set MONGODB_URI to an Atlas replica-set connection string and REDIS_URL to your managed Redis URL. Use a dedicated development database and Redis database. Copy apps/web/.env.example to apps/web/.env.local if you use a different API address.
-2. Install dependencies.
+1. Copy `.env.example` to `.env`. Set `MONGODB_URI` and `REDIS_URL` to dedicated development services. Keep the local database separate from any shared or production data.
+2. If the frontend should use an API address other than `http://localhost:8000`, copy `apps/web/.env.example` to `apps/web/.env.local` and set `RECONX_API_URL`.
+3. Install dependencies:
 
-```sh
-npm ci
-```
+   ```sh
+   npm ci
+   ```
 
-3. Start the API, worker and frontend in separate terminals.
+4. Start these in separate terminals:
 
-```sh
-npm run dev:api
-npm run dev:worker
-npm run dev:web
-```
+   ```sh
+   npm run dev:api
+   npm run dev:worker
+   npm run dev:web
+   ```
 
-4. Load the nine CSVs and replay the historical events through the local API. The script signs each event with its gateway's sandbox key, waits for the workers and runs reconciliation. The arguments below assume a fresh database. Use separate MongoDB and Redis databases for separate sandboxes.
+5. Open [http://localhost:3000](http://localhost:3000) and sign in with the local `ADMIN_EMAIL` and `ADMIN_PASSWORD` values.
+
+API liveness and readiness are `/health` and `/health/ready`. Swagger docs are at [http://localhost:8000/docs](http://localhost:8000/docs).
+
+## Load the supplied challenge data
+
+The seed script is for an isolated local database. It imports the nine CSV files, can replay the signed fixture, and starts reconciliation:
 
 ```sh
 npm run seed -- --with-events
 npm run test:challenge
 ```
 
-Open [ReconX](http://localhost:3000) and sign in with ADMIN_EMAIL and ADMIN_PASSWORD from the local .env file. Use **Settings → CSV imports** for additional files and **Exceptions** to investigate a finding. API liveness and readiness are at /health and /health/ready. [OpenAPI](http://localhost:8000/docs) covers the REST endpoints.
+The historical fixture requires `WEBHOOK_MAX_AGE_DAYS=0` in that isolated environment. Do not use the seed command against a shared or production database.
 
-Use `npm run seed` for a CSV-only import followed by reconciliation. The signed fixture replay is limited to a local sandbox. The included historical data needs WEBHOOK_MAX_AGE_DAYS=0. Leave the age check enabled for deployed services handling current events.
+You can also upload the nine CSVs through **Settings → CSV imports**. Select the matching source for each file and wait for every import to reach **Processed** before starting a run.
 
-## Challenge replay and exports
+## Assessment output and webhook replay
 
-The offline exporter reads every CSV and the fixture JSONL without modifying them. It writes the five-column assessment report and a separate rejected-row report. The optional CSV-only example uses a different output directory so it preserves the full report.
+The required five-column report is [`output/exceptions.csv`](output/exceptions.csv):
+
+```text
+issue_type,order_id,payment_id,amount,explanation
+```
+
+Generate an offline report without modifying the input files:
 
 ```sh
 npm run export:challenge
 npm run export:challenge -- data output/csv-only --csv-only
 ```
 
-The provided emitter takes one secret per invocation. For a local mixed-gateway replay, temporarily configure both WEBHOOK_RAZORPAY_SECRET and WEBHOOK_CASHFREE_SECRET with the same local replay secret and restart the API. For distinct secrets, filter the JSONL into temporary files per gateway and pass each file with --events, a different --seed, and its corresponding secret. Keep the original fixture untouched.
+The offline exporter and app use the same reconciliation engine. The standalone emitter sends the supplied JSONL fixture to the assessment webhook endpoint. Run it only against a test environment with the matching gateway signing secret configured:
 
 ```sh
-python data/webhook_emitter.py --url http://localhost:8000/webhooks/payments --secret "<local replay secret>" --limit 80
+python data/webhook_emitter.py --url http://localhost:8000/webhooks/payments --secret "<local test secret>"
 ```
 
-The emitter includes a deliberately invalid delivery. Successfully signed deliveries persist before acknowledgment and complete through the worker. A full reconciliation follows a quiet period of 15 seconds after webhook processing. Set RECONCILE_IDLE_SECONDS=0 for manual runs only. Use **Reconciliation → Start reconciliation** to refresh a run after new CSV imports.
+The emitter deliberately includes an invalid signature and duplicate deliveries. A forged request should be rejected; valid events should be accepted and eventually show **Processed** in Webhook Events. The app's current webhook envelope matches the assessment emitter; native payment-provider webhook adapters are not included yet.
 
-## Verify
+## Verification
 
 ```sh
 npm run lint
@@ -57,20 +150,20 @@ npm run typecheck
 npm test
 npm run build
 npm run test:integration
-npm exec -- playwright-core install chromium
 npm run test:browser
 ```
 
-Integration tests require the API, worker, MongoDB replica set, Redis and bootstrap admin. Locally, point them to isolated development services. GitHub Actions runs integration tests when MONGODB_URI and REDIS_URL repository secrets are configured. The browser test also requires the running frontend and seeded challenge data. Run the suites against an isolated development database. The tests create synthetic transactions or investigation history for verification. Run `npm run test:challenge` after the isolated signed seed. It compares every journal with the source feed and compares the downloadable exception rows with output/exceptions.csv.
+Integration tests need an API, worker, MongoDB replica set, Redis, and isolated test credentials. The browser test also needs the frontend and seeded challenge data. GitHub Actions starts an isolated MongoDB replica set and Redis for its integration job.
 
-For GitHub Actions integration tests, add repository secrets named MONGODB_URI and REDIS_URL. Use a dedicated Atlas database and managed Redis database for CI, with network access for the GitHub-hosted runner. The integration suite creates synthetic records.
+## Project notes
 
-## Project references
-
+- [Build log, measured results, trade-offs, and limitations](BUILD_LOG.md)
 - [Data dictionary](docs/DATA_DICTIONARY.md)
 - [Reconciliation rules](docs/RECONCILIATION_RULES.md)
-- [Architecture](docs/ARCHITECTURE.md)
+- [Architecture and data model](docs/ARCHITECTURE.md)
 - [Deployment and operating instructions](docs/DEPLOYMENT.md)
-- [Build log and limitations](BUILD_LOG.md)
-- [Manual testing guide](docs/MANUAL_TESTING_GUIDE.md)
-- [Challenge exceptions export](output/exceptions.csv)
+- [Manual browser testing guide](docs/MANUAL_TESTING_GUIDE.md)
+
+## Current scope limits
+
+ReconX is an assessment-ready reconciliation tool. Its webhook contract is for the supplied emitter, not native Razorpay or Cashfree payloads. Refund requests reserve local capacity but do not submit refunds to a gateway. Historical CSV evidence does not create live accounting journals. Review [BUILD_LOG.md](BUILD_LOG.md) before using the app with real payment operations.
