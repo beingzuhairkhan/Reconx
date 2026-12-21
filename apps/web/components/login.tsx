@@ -23,7 +23,7 @@ export function Login() {
       catch (error) { setError("root", { message: (error as Error).message }); }
     })}>
       <div className="login-symbol"><Landmark size={24} /></div><h2>Sign in to ReconX</h2><p>Use your workspace credentials to continue.</p>
-      <p className="startup-note" role="note">The backend runs on Render's free service and may take up to a minute to wake after being idle. Please wait for sign-in to finish.</p>
+      <p className="startup-note" role="note">Please wait a few seconds while the Render backend wakes up. After being idle, it can take up to a minute to respond; sign-in will continue when it is ready.</p>
       <label>Work email<input type="email" autoComplete="username" placeholder="you@company.com" {...register("email")} /></label>
       {errors.email && <small className="error-text">{errors.email.message}</small>}
       <label>Password<input type="password" autoComplete="current-password" placeholder="Enter your password" {...register("password")} /></label>
